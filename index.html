@@ -134,7 +134,7 @@ footer .wrap{padding:24px 0;font-size:14px}
 <a href="#native"><b>56.8<em>×</em></b><small>浮点累加速度 / CPython</small></a>
 <a href="#web"><b>+18.6<em>%</em></b><small>64 并发吞吐 / Go Gin</small></a>
 <a href="#mysql"><b>6.05<em>×</em></b><small>热主键查询 / MySQL</small></a>
-<a href="#sqlite"><b>4.63<em>×</em></b><small>热主键查询 / SQLite</small></a>
+<a href="#sqlite"><b>4.62<em>×</em></b><small>热主键查询 / SQLite</small></a>
 </div></div></header>
 <main class="wrap">
 <section id="syntax"><div class="eyebrow">01 / SYNTAX</div><h2>同一个任务，TZ 和 Rust 怎么写？</h2>
@@ -156,7 +156,7 @@ footer .wrap{padding:24px 0;font-size:14px}
 <p class="desc">TZDB 把存储引擎放进应用进程。查余额时，应用直接调用引擎。转账时，两笔余额更新作为一笔事务提交，日志同步后再确认。两轮均在 Alpine 虚拟机的两个逻辑核上测试。</p>
 <article class="panel dbFeature">
 <div class="dbText"><h3>按主键查一条余额，代码怎么写？</h3>
-<p>在 TZ 里，表名和字段就是程序里的类型。下面的例子取出 10 号账户的余额。SQL 一侧用参数绑定同一个账号。</p></div>
+<p>查 10 号账户的余额，TZ 直接把表和主键交给 <code>db.get</code>，返回的记录可以用 <code>row.amount</code> 取值。表结构写在程序里，字段名和类型能在编译时检查。右侧 SQL 把同一个账号绑定到问号。</p></div>
 <div class="codegrid">
 <div class="codebox"><div class="caption"><b>TZ · std.db</b><span>事务内读取</span></div><pre><span class="kw">table</span> Balance {
     id: <span class="ty">i64</span> key
@@ -179,7 +179,7 @@ footer .wrap{padding:24px 0;font-size:14px}
 <div class="routeLine tzpath"><b>TZDB</b><span>进程内调用</span>→<span>按键定位</span>→<span>读出记录</span></div>
 <div class="routeLine"><b>MySQL</b><span>客户端驱动</span>→<span>本机套接字</span>→<span>服务端执行</span>→<span>回传结果</span></div>
 <div class="routeLine"><b>SQLite</b><span>进程内绑定参数</span>→<span>执行预编译语句</span>→<span>读出记录</span></div>
-<p>TZDB 直接按键读记录，省去了与独立数据库服务的一次请求和响应。SQLite 也在进程内运行。两种 SQL 对照都复用了预编译语句。缓存大小、适配器和存储实现也会影响成绩，这组实验没有单独测量各环节的贡献。</p>
+<p><b>对比 MySQL，少一次往返。</b> 即使数据库和程序在同一台电脑上，驱动也要把请求发给另一个进程，再接收结果。这里的 TZDB 就在程序内部，函数调用直接拿到记录。</p><p><b>对比 SQLite，区别在取数路径。</b> SQLite 同样在进程内。它要绑定参数、执行已经编好的查询、读出结果列。TZDB 的键值接口直接把记录写入指定缓冲区，跳过了通用 SQL 语句的执行步骤。</p><p>两组 SQL 都复用了预编译语句，无需每次重新解析。下方倍数衡量整条路径的吞吐，包含缓存配置、驱动和存储实现的影响，无法单独算出每一步贡献了多少。</p>
 <details><summary>展开实测用的底层读法</summary><div class="method">上面展示业务写法。下方跑分使用 8 字节主键与 48 字节记录，读取整条记录后校验。TZDB 用 <code>durable.get(d:d,k:m,n:8,dst:m+16,cap:48)</code>，MySQL 用 <code>SELECT v FROM account WHERE id=?</code>，SQLite 用 <code>SELECT v FROM account WHERE id=?1</code>。业务示例仅用于说明语法。</div></details>
 </div></article><div class="pair" id="dbCards"></div></section>
 <div class="methods"><div><h3>把成绩带走</h3><p>所有柱图从零开始，图内共用比例尺，越长越好。可导出全部档位的对照数据与测试记录。</p></div><button class="pill" onclick="exportData()">导出对照表 CSV ↓</button><button class="pill" id="json">下载测试记录 JSON ↓</button></div>
@@ -311,6 +311,6 @@ function db(id,name,batch,why,ctx){
  const summary=$(id).querySelector('details');
  summary.insertAdjacentHTML('beforebegin','<div class="foot">'+(name==='SQLite'?'均为进程内调用。TZDB 复用写缓冲，两者缓存配置不同。':'TZDB 进程内直调，MySQL 通过本机 Unix 套接字访问。')+'</div>');
 }
-db('mysql','MySQL','db08','按账号直接查余额。TZDB 省去跨进程请求与响应，热主键查询每秒接近 40 万次。','TZDB 使用默认写入实现和 FIFO16。MySQL 8.4.11 使用预编译语句、128 MiB InnoDB 缓冲池，redo 和 binlog 逐次同步。');
+db('mysql','MySQL','db08','按主键读取整条记录。TZDB 省去跨进程请求与响应，热主键查询每秒接近 40 万次。','TZDB 使用默认写入实现和 FIFO16。MySQL 8.4.11 使用预编译语句、128 MiB InnoDB 缓冲池，redo 和 binlog 逐次同步。');
 db('sqlite','SQLite','db07','同样嵌入应用，TZDB 通过原生接口点查。每秒完成 385,615 次查询，SQLite 为 83,377 次。','TZDB 使用 128 MiB 页缓存和可复用写缓冲。SQLite 3.50.4 使用 modernc 适配器、WAL、synchronous=FULL，每连接页缓存上限 2 MiB。与 DB-08 属于独立实验。');
 </script></body></html>
