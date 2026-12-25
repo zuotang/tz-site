@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TZ 天泽 · 从高级语言直接到机器码</title>
+<style>
+:root{--ink:#101b24;--muted:#516475;--teal:#00795e;--mint:#70f1c3;--line:#d8e1e5;--night:#09141e;--mono:Consolas,'SFMono-Regular',monospace}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:82px}
+body{margin:0;background:#f4f7f8;color:var(--ink);font:16px/1.7 'Segoe UI','Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}
+a{color:inherit;text-decoration:none}button{font:inherit;cursor:pointer;border:0;color:inherit;background:none}button,a{touch-action:manipulation}button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #429df0;outline-offset:3px}
+.wrap{width:min(1190px,90%);margin:auto}
+nav,.hero,footer{background:var(--night);color:white}
+nav{position:sticky;top:0;z-index:8;border-bottom:1px solid #ffffff1c}
+nav .wrap,.row,.brand,.actions,.caption,.barlabel,.methods,footer .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px}
+nav .wrap{height:70px}
+.brand{gap:14px;font-size:15px;font-weight:600;letter-spacing:1px}
+.brand b{color:var(--mint);font:bold italic 33px/1 Arial;letter-spacing:-3px;transform:skew(-6deg);padding-right:3px}
+.links{display:flex;gap:32px;color:#bbcad3;font-size:14px}.links a:hover,nav button:hover{color:var(--mint)}
+nav button{border:1px solid #ffffff40;padding:6px 15px;border-radius:7px;font-size:13px}
+.hero{overflow:hidden;background:radial-gradient(ellipse 44% 74% at 73% 40%,#0b363b,transparent),var(--night)}
+.intro{display:grid;grid-template-columns:1.06fr 1fr;align-items:center;padding:48px 0 35px;min-height:480px}
+.eyebrow{font:600 12px/1.4 var(--mono);letter-spacing:2px;color:var(--teal);display:flex;align-items:center;gap:11px}
+.eyebrow:before{content:"";height:2px;width:26px;background:currentColor}
+.intro .eyebrow{color:var(--mint)}
+h1,h2,h3,h4,p{margin:0}
+h1{font-size:clamp(48px,5.2vw,74px);line-height:1.19;letter-spacing:-.045em;margin:20px 0 22px;font-weight:750}
+h1 strong{color:var(--mint)}
+.lead{font-size:17px;color:#b7c8d3;max-width:520px;line-height:1.95}
+.actions{justify-content:start;gap:12px;margin-top:30px}
+.actions a{font-weight:600;font-size:15px;padding:12px 23px;border:1px solid #56717d;border-radius:7px}
+.actions a:first-child{color:#092125;background:var(--mint);border-color:var(--mint)}
+.actions a:hover{transform:translateY(-2px)}
+#chip{width:111%;margin-left:-4%;display:block}
+.pulse{animation:flow 4s linear infinite;stroke-dasharray:14 240}
+@keyframes flow{to{stroke-dashoffset:-508}}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);padding:28px 0 36px;border-top:1px solid #ffffff25}
+.metrics a{padding-left:15%;border-left:1px solid #ffffff25}
+.metrics a:first-child{padding:0;border:0}
+.metrics small{display:block;color:#afc2cb;font-size:14px}
+.metrics b{display:block;font:600 clamp(36px,3.9vw,52px)/1.16 'Segoe UI',Arial;letter-spacing:-2px;color:var(--mint)}
+.metrics em{font-size:.7em;font-weight:400;font-style:normal;margin-left:4px}
+.metrics a:hover small{color:white}
+main{padding-bottom:72px}
+section{padding-top:68px}
+h2{font-size:clamp(28px,3vw,41px);line-height:1.32;letter-spacing:-.03em;margin:12px 0}
+.desc,.foot,.method{color:var(--muted)}
+.desc{max-width:870px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#syntaxTabs{margin:25px 0 15px;gap:9px}
+.tabs button,.pill{padding:7px 14px;border:1px solid var(--line);background:white;border-radius:7px;font-size:14px;font-weight:600}
+.tabs button[aria-pressed=true]{background:#113732;color:white;border-color:#113732}
+.tabs button:hover,.pill:hover{border-color:var(--teal)}
+.panel{background:white;border:1px solid var(--line);border-radius:15px;overflow:hidden;box-shadow:0 6px 14px #0d2b3603}
+.codegrid,.pair{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}
+.codegrid{gap:1px;background:#38515e;align-items:stretch}
+.codebox{min-width:0;background:#12202e;color:#f5f8ff}
+.codebox:first-child{background:#0a2728}
+.caption{font:15px var(--mono);padding:14px 23px;border-bottom:1px solid #ffffff18}
+.caption span{color:#acbccc;font-size:13px}.codebox:first-child .caption b{color:var(--mint)}
+.copy{font:13px 'Microsoft YaHei',sans-serif;color:#d3dee4;padding:4px 0}
+.copy:hover{color:white}
+pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.85 var(--mono);padding:23px;tab-size:4}
+.kw{color:#ffa681}.fn{color:#86ead0}.ty{color:#92c6ff}
+.explain{padding:22px 26px;display:grid;grid-template-columns:1fr auto;gap:20px;align-items:center}
+h3{font-size:22px;line-height:1.44;margin-bottom:7px;letter-spacing:-.02em}
+.explain p{color:var(--muted);font-size:15px}
+.output{font:bold 15px/1.8 var(--mono);background:#e5f7ef;color:#006149;padding:10px 16px;border-radius:6px}
+.foot,.method{font-size:13px;line-height:1.85}
+.foot{margin-top:14px}.foot a,.method a{color:var(--teal);text-decoration:underline;text-underline-offset:3px}
+.pair{margin-top:24px}
+.card{padding:27px 28px;min-width:0}
+.mast{color:var(--teal);font:bold 13px var(--mono);letter-spacing:1px;margin-bottom:10px}
+.card .tabs{margin:20px 0 15px}
+.card .tabs button{padding:6px 11px;font-size:13px}
+.ratio{color:var(--teal);font:bold 42px/1.25 'Segoe UI',sans-serif;letter-spacing:-1px}
+.sub{font-size:14px;color:var(--muted);min-height:25px}
+.barlabel{font:600 15px/1.6 'Segoe UI','Microsoft YaHei',sans-serif;margin-top:15px}
+.barlabel span:last-child{font:bold 18px var(--mono)}
+.bar{height:14px;margin-top:5px;background:transparent}
+.bar i{display:block;height:100%;background:#718598}
+.best .bar i{background:linear-gradient(100deg,#00795e,#1db88c)}
+.best .barlabel{color:var(--teal)}
+.chart{margin:12px 0 18px}
+.note{font-size:14px;color:var(--muted);line-height:1.8;padding-top:16px;border-top:1px solid var(--line)}
+details{border-top:1px solid var(--line);margin-top:15px}
+summary{color:var(--teal);font-weight:600;font-size:14px;cursor:pointer;padding-top:14px}
+.method{margin-top:12px;overflow-wrap:anywhere}
+.method p+p{margin-top:7px}
+table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13px;white-space:nowrap}
+th,td{padding:6px 7px;text-align:right;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+.scroll{overflow-x:auto}
+code{font:14px var(--mono);color:var(--teal)}
+.methods{background:#e5eeec;margin-top:48px;padding:26px;border-radius:12px;flex-wrap:wrap}
+.methods p{font-size:14px;color:#38515a}
+footer .wrap{padding:24px 0;font-size:14px}
+@media(max-width:960px){.links{gap:16px}.intro{grid-template-columns:1.15fr 1fr}.metrics a{padding-left:9%}.lead{font-size:15px}.card{padding:22px 19px}pre{font-size:13px;padding:18px}.intro h1{font-size:5.25vw}.brand span{display:none}.metrics small{font-size:12px}}
+@media(max-width:760px){nav .wrap{height:57px}.links{gap:13px;font-size:13px}nav button{display:none}.intro{display:block;padding:38px 0 6px}.intro h1{font-size:clamp(34px,9.4vw,52px);margin:14px 0}.actions{margin-top:20px}.actions a{padding:9px 17px;font-size:14px}#chip{width:108%;max-width:500px;margin:-4px auto -6px;transform:translateX(-3%)}.metrics{grid-template-columns:1fr 1fr;gap:20px 0;padding:20px 0 26px}.metrics a:nth-child(odd){border:0;padding:0}.metrics small{font-size:12px}.metrics b{font-size:34px}.pair,.codegrid,.explain{grid-template-columns:100%;gap:14px}.codegrid{gap:1px}.explain{padding:18px;gap:12px}.output{justify-self:start;font-size:13px}section{padding-top:45px}.desc{font-size:15px}h3{font-size:20px}#syntaxTabs{gap:6px}#syntaxTabs button,.card .tabs button{font-size:13px;padding:6px 9px}.card{padding:19px}.caption{padding:11px 17px}pre{font-size:clamp(12px,3.15vw,15px);padding:14px}.methods{padding:18px}.barlabel{font-size:14px}.methods .pill{font-size:13px}}
+@media(max-width:380px){.links{font-size:12px;gap:9px}.actions a{padding:8px 12px}.brand b{font-size:27px}.wrap{width:92%}}
+@media(prefers-reduced-motion:reduce){.pulse{animation:none}html{scroll-behavior:auto}}
+</style></head>
+<body id="top"><nav><div class="wrap"><a href="#top" class="brand"><b>TZ</b><span>天泽 · Tianze</span></a><div class="links"><a href="#syntax">语法对照</a><a href="#native">计算</a><a href="#web">Web 框架</a><a href="#database">数据库</a></div><button onclick="exportData()">导出数据 ↓</button></div></nav>
+<header class="hero"><div class="wrap">
+<div class="intro"><div><div class="eyebrow">TZ &nbsp; / &nbsp; TIANZE 天泽</div>
+<h1>从高级语言<br><strong>直接生成机器码</strong></h1>
+<p class="lead">AI 写 TZ 源码，编译器直接写出 CPU 指令。<br>在 x86-64 原生后端，不必转成 C，不用手写汇编，也无需外部汇编器。</p>
+<div class="actions"><a href="#syntax">对照 Rust 语法　↓</a><a href="#native">查看性能实测</a></div></div>
+<svg id="chip" viewBox="0 0 620 440" role="img" aria-label="TZ 将 x = x + 0.5 中的浮点加法直接编码为 F2 0F 58 C1">
+<defs>
+<linearGradient id="metal" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#5fa7a5"/><stop offset=".38" stop-color="#174c53"/><stop offset=".72" stop-color="#0b2a36"/><stop offset="1" stop-color="#4b8888"/></linearGradient>
+<linearGradient id="die" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#bbffe2"/><stop offset=".46" stop-color="#50e4b2"/><stop offset="1" stop-color="#049c85"/></linearGradient>
+<pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle r=".8" cx="1" cy="1" fill="#a4e8dd" opacity=".27"/></pattern>
+<filter id="glow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="14"/></filter>
+</defs>
+<rect x="30" y="27" width="560" height="386" fill="url(#dots)"/>
+<g id="traces"></g><g id="silicon"></g>
+<g fill="none" stroke="#7eafa9"><path d="M 89 108 H 162 L 218 153"/><path d="M 407 284 L 454 338 H 550"/></g>
+<g fill="#82ffcb"><circle cx="218" cy="153" r="4"/><circle cx="407" cy="284" r="4"/></g>
+<g font-family="Consolas, monospace"><text x="88" y="68" font-size="12" fill="#9dc5c6" letter-spacing="2">TZ SOURCE</text><text x="88" y="94" font-size="21" fill="white">x = x + 0.5</text>
+<text x="550" y="368" text-anchor="end" font-size="25" fill="#87ffd0" font-weight="bold">F2 0F 58 C1</text>
+<text x="550" y="390" text-anchor="end" font-size="12" fill="#a2c6c4" letter-spacing="1">x86-64 · B02 +0x0509</text></g>
+</svg></div>
+<div class="metrics">
+<a href="#native"><b>56.8<em>×</em></b><small>浮点累加速度 / CPython</small></a>
+<a href="#web"><b>+18.6<em>%</em></b><small>64 并发吞吐 / Go Gin</small></a>
+<a href="#mysql"><b>6.05<em>×</em></b><small>热主键查询 / MySQL</small></a>
+<a href="#sqlite"><b>4.63<em>×</em></b><small>热主键查询 / SQLite</small></a>
+</div></div></header>
+<main class="wrap">
+<section id="syntax"><div class="eyebrow">01 / SYNTAX</div><h2>同一个任务，TZ 和 Rust 怎么写？</h2>
+<p class="desc">TZ 把常用操作写成名字明确的函数。AI 可以先查调用规则，再生成代码，最后用编译器验证。</p>
+<div id="syntaxTabs" class="tabs" aria-label="选择语法示例"></div>
+<div class="panel"><div class="codegrid">
+<div class="codebox"><div class="caption"><b>TZ　<span>main.tz</span></b><button class="copy" data-lang="tz">复制 TZ</button></div><pre id="tz"></pre></div>
+<div class="codebox"><div class="caption"><b>Rust　<span>main.rs</span></b><button class="copy" data-lang="rs">复制 Rust</button></div><pre id="rs"></pre></div>
+</div><div class="explain" aria-live="polite"><div><h3 id="why"></h3><p id="ex"></p></div><div id="out" class="output"></div></div></div>
+<div class="foot">五组 TZ 示例已通过 Windows x86-64 原生运行验证。Rust 代码依据<a id="doc" target="_blank" rel="noopener">官方文档 ↗</a>编写，未在本机编译。　<button class="pill" id="getCase">下载可运行 TZ 示例 ↓</button></div>
+</section>
+<section id="native"><div class="eyebrow">02 / NATIVE</div><h2>6,400 万次加法，装进 35 KiB</h2>
+<p class="desc">让同一个数反复加 0.5，最后都得到 32,000,017。首屏的四个字节来自这份 EXE 的文件偏移 0x509，对应循环里的一条双精度加法指令。</p>
+<div class="pair" id="cpuCards"></div></section>
+<section id="web"><div class="eyebrow">03 / HTTP</div><h2>同一个接口，每秒能响应多少次？</h2>
+<p class="desc">请求 <code>GET /api/health</code>，返回 <code>{"ok":true}</code>。框架路由与早期传输层各自独立测试。两组均在本机复用 HTTP/1.1 连接。</p>
+<div class="pair" id="httpCards"></div></section>
+<section id="database"><div class="eyebrow">04 / DATABASE</div><h2>一百万个账户，64 路并发读写</h2>
+<p class="desc">TZDB 把存储引擎放进应用进程。查余额时，应用直接调用引擎。转账时，两笔余额更新作为一笔事务提交，日志同步后再确认。两轮均在 Alpine 虚拟机的两个逻辑核上测试。</p>
+<div class="pair" id="dbCards"></div></section>
+<div class="methods"><div><h3>把成绩带走</h3><p>所有柱图从零开始，图内共用比例尺，越长越好。可导出全部档位的对照数据与测试记录。</p></div><button class="pill" onclick="exportData()">导出对照表 CSV ↓</button><button class="pill" id="json">下载测试记录 JSON ↓</button></div>
+</main>
+<footer><div class="wrap"><div class="brand"><b>TZ</b>天泽 · Tianze</div><a href="#top">回到顶部 ↑</a></div></footer>
+<script>
+const $=id=>document.getElementById(id);
+
+const records={"example":"import std.text\nimport std.math\n\nfn longest(a: string, b: string) -> string {\n    if text.len(a) > text.len(b) {\n        return a\n    }\n    return b\n}\n\nfn prefix(s: string, budget: i64) -> string {\n    return text.prefix_bytes(s, budget)\n}\n\nfn at(xs: List\u003ci64>, i: i64) -> i64 {\n    return list.get_or_zero(xs, i)\n}\n\nfn wrap(x: i64, size: i64) -> Option\u003ci64> {\n    return math.mod_euclid(x, size)\n}\n\npure fn total(price: i64, qty: i64, off: i64) -> i64 {\n    return price * qty - off\n}\n\nfn checkout() -> i64 {\n    return total(price: 80, qty: 3, off: 20)\n}\n\nfn main() -> i64 {\n    if longest(\"AI\", \"天泽\") != \"天泽\" { return 1 }\n    if prefix(\"A天泽\", 5) != \"A天\" { return 2 }\n    if prefix(\"A天泽\", 0) != \"\" { return 3 }\n    let xs = list\u003ci64>()\n    list.push(xs, 7)\n    if at(xs, 0) != 7 { return 4 }\n    if at(xs, 2) != 0 { return 5 }\n    match wrap(-1, 7) {\n        some(n) => { if n != 6 { return 6 } }\n        none => { return 7 }\n    }\n    match wrap(3, 0) {\n        some(n) => { return 8 }\n        none => {}\n    }\n    if checkout() != 220 { return 9 }\n    return 0\n}\n","compute":{"TZ":[24,24,28,24,23,23],"Python":[1358.0884,1409.8956,1368.9651,1419.0357,1333.9675,1324.0644]},"startup_ms":{"TZ":1.77305,"Go":3.2354,"CPython":12.55515},"exe_bytes":{"B02":{"TZ":35840,"Go":2530304},"health":{"TZ":186368,"Gin":9074688}},"gin":[{"Server":"TZ","Protocol":"http","Mode":"warm","Round":0,"Concurrency":1,"Requests":24000,"Errors":0,"Reused":24000,"RPS":12962.087621984047,"P50us":74.3,"P95us":88,"P99us":121.3},{"Server":"TZ","Protocol":"http","Mode":"warm","Round":0,"Concurrency":16,"Requests":24000,"Errors":0,"Reused":24000,"RPS":92055.56627406247,"P50us":99.9,"P95us":545.1,"P99us":914.5},{"Server":"TZ","Protocol":"http","Mode":"warm","Round":0,"Concurrency":64,"Requests":24000,"Errors":0,"Reused":24000,"RPS":99262.9724297094,"P50us":210.8,"P95us":2499,"P99us":3775},{"Server":"Gin","Protocol":"http","Mode":"warm","Round":0,"Concurrency":1,"Requests":24000,"Errors":0,"Reused":24000,"RPS":10609.339454568555,"P50us":89,"P95us":109.3,"P99us":209.1},{"Server":"Gin","Protocol":"http","Mode":"warm","Round":0,"Concurrency":16,"Requests":24000,"Errors":0,"Reused":24000,"RPS":85346.44254690854,"P50us":123.5,"P95us":505.8,"P99us":725},{"Server":"Gin","Protocol":"http","Mode":"warm","Round":0,"Concurrency":64,"Requests":24000,"Errors":0,"Reused":24000,"RPS":116718.63077374239,"P50us":260.2,"P95us":1630,"P99us":2207.2},{"Server":"Gin","Protocol":"http","Mode":"warm","Round":1,"Concurrency":1,"Requests":24000,"Errors":0,"Reused":24000,"RPS":10104.049821048859,"P50us":91.3,"P95us":119.5,"P99us":292.3},{"Server":"Gin","Protocol":"http","Mode":"warm","Round":1,"Concurrency":16,"Requests":24000,"Errors":0,"Reused":24000,"RPS":71539.50023697459,"P50us":148.9,"P95us":620.3,"P99us":927},{"Server":"Gin","Protocol":"http","Mode":"warm","Round":1,"Concurrency":64,"Requests":24000,"Errors":0,"Reused":24000,"RPS":96893.82616763117,"P50us":293.2,"P95us":2048.1,"P99us":3156.5},{"Server":"TZ","Protocol":"http","Mode":"warm","Round":1,"Concurrency":1,"Requests":24000,"Errors":0,"Reused":24000,"RPS":11830.892768041445,"P50us":77.6,"P95us":104.7,"P99us":241.6},{"Server":"TZ","Protocol":"http","Mode":"warm","Round":1,"Concurrency":16,"Requests":24000,"Errors":0,"Reused":24000,"RPS":81183.16342373755,"P50us":117.5,"P95us":557,"P99us":896.4},{"Server":"TZ","Protocol":"http","Mode":"warm","Round":1,"Concurrency":64,"Requests":24000,"Errors":0,"Reused":24000,"RPS":126923.62000972022,"P50us":193.6,"P95us":1712.9,"P99us":2713.2},{"Server":"TZ","Protocol":"http","Mode":"warm","Round":2,"Concurrency":1,"Requests":24000,"Errors":0,"Reused":24000,"RPS":12367.649403523728,"P50us":75.2,"P95us":90.3,"P99us":205.1},{"Server":"TZ","Protocol":"http","Mode":"warm","Round":2,"Concurrency":16,"Requests":24000,"Errors":0,"Reused":24000,"RPS":82483.52391609777,"P50us":113.9,"P95us":566.7,"P99us":922.5},{"Server":"TZ","Protocol":"http","Mode":"warm","Round":2,"Concurrency":64,"Requests":24000,"Errors":0,"Reused":24000,"RPS":120497.83681279204,"P50us":182.5,"P95us":1984.9,"P99us":2947.5},{"Server":"Gin","Protocol":"http","Mode":"warm","Round":2,"Concurrency":1,"Requests":24000,"Errors":0,"Reused":24000,"RPS":9764.163315558353,"P50us":90.1,"P95us":117.6,"P99us":453.9},{"Server":"Gin","Protocol":"http","Mode":"warm","Round":2,"Concurrency":16,"Requests":24000,"Errors":0,"Reused":24000,"RPS":70663.5959408475,"P50us":151.9,"P95us":590.3,"P99us":907.6},{"Server":"Gin","Protocol":"http","Mode":"warm","Round":2,"Concurrency":64,"Requests":24000,"Errors":0,"Reused":24000,"RPS":88305.15908174409,"P50us":271.7,"P95us":2585.3,"P99us":4903.8},{"Server":"Gin","Protocol":"http","Mode":"warm","Round":3,"Concurrency":1,"Requests":24000,"Errors":0,"Reused":24000,"RPS":6862.919278257662,"P50us":91.5,"P95us":191.6,"P99us":1577.9},{"Server":"Gin","Protocol":"http","Mode":"warm","Round":3,"Concurrency":16,"Requests":24000,"Errors":0,"Reused":24000,"RPS":25227.669203028498,"P50us":231.4,"P95us":2303.2,"P99us":10998.1},{"Server":"Gin","Protocol":"http","Mode":"warm","Round":3,"Concurrency":64,"Requests":24000,"Errors":0,"Reused":24000,"RPS":60966.11477938014,"P50us":352,"P95us":4360.2,"P99us":6989},{"Server":"TZ","Protocol":"http","Mode":"warm","Round":3,"Concurrency":1,"Requests":24000,"Errors":0,"Reused":24000,"RPS":11029.215104068915,"P50us":76,"P95us":98.9,"P99us":261.2},{"Server":"TZ","Protocol":"http","Mode":"warm","Round":3,"Concurrency":16,"Requests":24000,"Errors":0,"Reused":24000,"RPS":72575.98478807359,"P50us":153.8,"P95us":607,"P99us":911.9},{"Server":"TZ","Protocol":"http","Mode":"warm","Round":3,"Concurrency":64,"Requests":24000,"Errors":0,"Reused":24000,"RPS":134374.13566636693,"P50us":191.3,"P95us":1658.6,"P99us":2565.7},{"Server":"TZ","Protocol":"http","Mode":"warm","Round":4,"Concurrency":1,"Requests":24000,"Errors":0,"Reused":24000,"RPS":12834.234893771305,"P50us":74.3,"P95us":89.3,"P99us":152.5},{"Server":"TZ","Protocol":"http","Mode":"warm","Round":4,"Concurrency":16,"Requests":24000,"Errors":0,"Reused":24000,"RPS":82159.5360177136,"P50us":124.7,"P95us":538.1,"P99us":797},{"Server":"TZ","Protocol":"http","Mode":"warm","Round":4,"Concurrency":64,"Requests":24000,"Errors":0,"Reused":24000,"RPS":135796.37785794793,"P50us":184.4,"P95us":1518.2,"P99us":2510},{"Server":"Gin","Protocol":"http","Mode":"warm","Round":4,"Concurrency":1,"Requests":24000,"Errors":0,"Reused":24000,"RPS":10970.61260860735,"P50us":87.2,"P95us":107.1,"P99us":176.9},{"Server":"Gin","Protocol":"http","Mode":"warm","Round":4,"Concurrency":16,"Requests":24000,"Errors":0,"Reused":24000,"RPS":62187.765593582226,"P50us":213.7,"P95us":625.2,"P99us":868.7},{"Server":"Gin","Protocol":"http","Mode":"warm","Round":4,"Concurrency":64,"Requests":24000,"Errors":0,"Reused":24000,"RPS":125573.58350381692,"P50us":241.8,"P95us":1570.9,"P99us":2183.4},{"Server":"Gin","Protocol":"http","Mode":"warm","Round":5,"Concurrency":1,"Requests":24000,"Errors":0,"Reused":24000,"RPS":11034.228590872459,"P50us":87.3,"P95us":102.2,"P99us":169.1},{"Server":"Gin","Protocol":"http","Mode":"warm","Round":5,"Concurrency":16,"Requests":24000,"Errors":0,"Reused":24000,"RPS":59348.14959888069,"P50us":224,"P95us":654.7,"P99us":865},{"Server":"Gin","Protocol":"http","Mode":"warm","Round":5,"Concurrency":64,"Requests":24000,"Errors":0,"Reused":24000,"RPS":124054.21582745713,"P50us":227.7,"P95us":1544.7,"P99us":2305.1},{"Server":"TZ","Protocol":"http","Mode":"warm","Round":5,"Concurrency":1,"Requests":24000,"Errors":0,"Reused":24000,"RPS":12468.90696210772,"P50us":75.4,"P95us":91.2,"P99us":189.6},{"Server":"TZ","Protocol":"http","Mode":"warm","Round":5,"Concurrency":16,"Requests":24000,"Errors":0,"Reused":24000,"RPS":62551.49095388156,"P50us":191.4,"P95us":714.9,"P99us":1216.7},{"Server":"TZ","Protocol":"http","Mode":"warm","Round":5,"Concurrency":64,"Requests":24000,"Errors":0,"Reused":24000,"RPS":126402.47496045973,"P50us":179.1,"P95us":1816.3,"P99us":2777.4}],"http":[{"Server":"mine","Protocol":"http","Mode":"warm","Round":0,"Concurrency":1,"Requests":12000,"Errors":0,"Reused":12000,"RPS":13565.672608092127,"P50us":71.8,"P95us":81.2,"P99us":91.1},{"Server":"mine","Protocol":"http","Mode":"warm","Round":0,"Concurrency":16,"Requests":12000,"Errors":0,"Reused":12000,"RPS":141023.33583649754,"P50us":72,"P95us":333.3,"P99us":559.7},{"Server":"mine","Protocol":"http","Mode":"warm","Round":0,"Concurrency":64,"Requests":12000,"Errors":0,"Reused":12000,"RPS":123197.08762084864,"P50us":197.6,"P95us":1694.9,"P99us":2624.2},{"Server":"go","Protocol":"http","Mode":"warm","Round":0,"Concurrency":1,"Requests":12000,"Errors":0,"Reused":12000,"RPS":11839.626341392666,"P50us":82.3,"P95us":92,"P99us":113.3},{"Server":"go","Protocol":"http","Mode":"warm","Round":0,"Concurrency":16,"Requests":12000,"Errors":0,"Reused":12000,"RPS":116707.90345922226,"P50us":89.9,"P95us":379.1,"P99us":582.2},{"Server":"go","Protocol":"http","Mode":"warm","Round":0,"Concurrency":64,"Requests":12000,"Errors":0,"Reused":12000,"RPS":121350.26439188854,"P50us":266.6,"P95us":1452.7,"P99us":2173},{"Server":"python","Protocol":"http","Mode":"warm","Round":0,"Concurrency":1,"Requests":12000,"Errors":0,"Reused":12000,"RPS":8751.9551503141,"P50us":112.5,"P95us":123.4,"P99us":134.5},{"Server":"python","Protocol":"http","Mode":"warm","Round":0,"Concurrency":16,"Requests":12000,"Errors":0,"Reused":12000,"RPS":15475.089104273471,"P50us":952.8,"P95us":1864.3,"P99us":2409.8},{"Server":"python","Protocol":"http","Mode":"warm","Round":0,"Concurrency":64,"Requests":12000,"Errors":0,"Reused":12000,"RPS":15279.720106087098,"P50us":3981.1,"P95us":8087.3,"P99us":10596.2},{"Server":"go","Protocol":"http","Mode":"warm","Round":1,"Concurrency":1,"Requests":12000,"Errors":0,"Reused":12000,"RPS":11842.746095964732,"P50us":82.4,"P95us":92.4,"P99us":103.2},{"Server":"go","Protocol":"http","Mode":"warm","Round":1,"Concurrency":16,"Requests":12000,"Errors":0,"Reused":12000,"RPS":117475.68253371552,"P50us":90.1,"P95us":376.3,"P99us":562.5},{"Server":"go","Protocol":"http","Mode":"warm","Round":1,"Concurrency":64,"Requests":12000,"Errors":0,"Reused":12000,"RPS":129800.1726342296,"P50us":241.1,"P95us":1342.1,"P99us":1852.8},{"Server":"python","Protocol":"http","Mode":"warm","Round":1,"Concurrency":1,"Requests":12000,"Errors":0,"Reused":12000,"RPS":8710.29430487569,"P50us":113,"P95us":124.2,"P99us":138.9},{"Server":"python","Protocol":"http","Mode":"warm","Round":1,"Concurrency":16,"Requests":12000,"Errors":0,"Reused":12000,"RPS":15426.038252718357,"P50us":950.3,"P95us":1879.7,"P99us":2394},{"Server":"python","Protocol":"http","Mode":"warm","Round":1,"Concurrency":64,"Requests":12000,"Errors":0,"Reused":12000,"RPS":15172.994901367947,"P50us":4009,"P95us":8094.8,"P99us":10541.8},{"Server":"mine","Protocol":"http","Mode":"warm","Round":1,"Concurrency":1,"Requests":12000,"Errors":0,"Reused":12000,"RPS":13830.225681622673,"P50us":70,"P95us":78.9,"P99us":93.7},{"Server":"mine","Protocol":"http","Mode":"warm","Round":1,"Concurrency":16,"Requests":12000,"Errors":0,"Reused":12000,"RPS":107386.68244057713,"P50us":80.6,"P95us":438.9,"P99us":643},{"Server":"mine","Protocol":"http","Mode":"warm","Round":1,"Concurrency":64,"Requests":12000,"Errors":0,"Reused":12000,"RPS":131705.74302892477,"P50us":167.3,"P95us":1510.1,"P99us":2509.1},{"Server":"python","Protocol":"http","Mode":"warm","Round":2,"Concurrency":1,"Requests":12000,"Errors":0,"Reused":12000,"RPS":8642.901041592017,"P50us":113.5,"P95us":124.6,"P99us":140.4},{"Server":"python","Protocol":"http","Mode":"warm","Round":2,"Concurrency":16,"Requests":12000,"Errors":0,"Reused":12000,"RPS":15311.272426707808,"P50us":968.6,"P95us":1858,"P99us":2348.3},{"Server":"python","Protocol":"http","Mode":"warm","Round":2,"Concurrency":64,"Requests":12000,"Errors":0,"Reused":12000,"RPS":15213.008745198076,"P50us":4007.8,"P95us":8085.6,"P99us":10731},{"Server":"mine","Protocol":"http","Mode":"warm","Round":2,"Concurrency":1,"Requests":12000,"Errors":0,"Reused":12000,"RPS":13727.690215451523,"P50us":70.6,"P95us":80.1,"P99us":97.4},{"Server":"mine","Protocol":"http","Mode":"warm","Round":2,"Concurrency":16,"Requests":12000,"Errors":0,"Reused":12000,"RPS":101559.8750475004,"P50us":88.1,"P95us":439.4,"P99us":656.7},{"Server":"mine","Protocol":"http","Mode":"warm","Round":2,"Concurrency":64,"Requests":12000,"Errors":0,"Reused":12000,"RPS":137603.63273590422,"P50us":159,"P95us":1460,"P99us":2586.5},{"Server":"go","Protocol":"http","Mode":"warm","Round":2,"Concurrency":1,"Requests":12000,"Errors":0,"Reused":12000,"RPS":11821.100644949402,"P50us":82.3,"P95us":93.6,"P99us":127.1},{"Server":"go","Protocol":"http","Mode":"warm","Round":2,"Concurrency":16,"Requests":12000,"Errors":0,"Reused":12000,"RPS":91917.96015662819,"P50us":112.4,"P95us":459.1,"P99us":662.7},{"Server":"go","Protocol":"http","Mode":"warm","Round":2,"Concurrency":64,"Requests":12000,"Errors":0,"Reused":12000,"RPS":128905.15480971988,"P50us":218.6,"P95us":1409.3,"P99us":2153.4}],"db07":[{"Engine":"TZDB","Workload":"point_64","OpsPerSec":"385615","P99ms":"2.169","WALBytes":"0","Groups":"0","QueueP99ms":"","SyncPct":"","GetUpdatePct":""},{"Engine":"TZDB","Workload":"mixed_64","OpsPerSec":"73402","P99ms":"9.344","WALBytes":"8450048","Groups":"33","QueueP99ms":"","SyncPct":"","GetUpdatePct":""},{"Engine":"TZDB","Workload":"write_64","OpsPerSec":"9329","P99ms":"8.409","WALBytes":"16900096","Groups":"65","QueueP99ms":"","SyncPct":"","GetUpdatePct":""},{"Engine":"TZDB","Workload":"same_record_64","OpsPerSec":"14745","P99ms":"5.221","WALBytes":"17006592","Groups":"129","QueueP99ms":"4.008","SyncPct":"72.2","GetUpdatePct":"10"},{"Engine":"TZDB","Workload":"same_leaf_64","OpsPerSec":"14524","P99ms":"5.73","WALBytes":"17006592","Groups":"129","QueueP99ms":"4.34","SyncPct":"72","GetUpdatePct":"10.1"},{"Engine":"TZDB","Workload":"different_leaves_64","OpsPerSec":"14493","P99ms":"5.206","WALBytes":"17006592","Groups":"129","QueueP99ms":"3.923","SyncPct":"71.1","GetUpdatePct":"11.4"},{"Engine":"SQLite","Workload":"point_64","OpsPerSec":"83377","P99ms":"6.781","WALBytes":"","Groups":"","QueueP99ms":"","SyncPct":"","GetUpdatePct":""},{"Engine":"SQLite","Workload":"mixed_64","OpsPerSec":"5094","P99ms":"90.696","WALBytes":"","Groups":"","QueueP99ms":"","SyncPct":"","GetUpdatePct":""},{"Engine":"SQLite","Workload":"write_64","OpsPerSec":"509","P99ms":"1377.392","WALBytes":"","Groups":"","QueueP99ms":"","SyncPct":"","GetUpdatePct":""},{"Engine":"MySQL","Workload":"point_64","OpsPerSec":"75310","P99ms":"3.007","WALBytes":"","Groups":"","QueueP99ms":"","SyncPct":"","GetUpdatePct":""},{"Engine":"MySQL","Workload":"mixed_64","OpsPerSec":"29362","P99ms":"16.164","WALBytes":"","Groups":"","QueueP99ms":"","SyncPct":"","GetUpdatePct":""},{"Engine":"MySQL","Workload":"write_64","OpsPerSec":"5457","P99ms":"19.753","WALBytes":"","Groups":"","QueueP99ms":"","SyncPct":"","GetUpdatePct":""},{"Engine":"MongoDB","Workload":"point_64","OpsPerSec":"26646","P99ms":"9.458","WALBytes":"","Groups":"","QueueP99ms":"","SyncPct":"","GetUpdatePct":""},{"Engine":"MongoDB","Workload":"mixed_64","OpsPerSec":"11172","P99ms":"35.934","WALBytes":"","Groups":"","QueueP99ms":"","SyncPct":"","GetUpdatePct":""},{"Engine":"MongoDB","Workload":"write_64","OpsPerSec":"2378","P99ms":"58.485","WALBytes":"","Groups":"","QueueP99ms":"","SyncPct":"","GetUpdatePct":""}],"db08":[{"Engine":"TZDB","Workload":"point_64","OpsPerSec":"397728","P99ms":"1.468"},{"Engine":"TZDB","Workload":"mixed_64","OpsPerSec":"53835","P99ms":"12.517"},{"Engine":"TZDB","Workload":"write_64","OpsPerSec":"6630","P99ms":"11.342"},{"Engine":"MySQL","Workload":"point_64","OpsPerSec":"65764","P99ms":"3.933"},{"Engine":"MySQL","Workload":"mixed_64","OpsPerSec":"29727","P99ms":"18.85"},{"Engine":"MySQL","Workload":"write_64","OpsPerSec":"4944","P99ms":"24.043"},{"Engine":"MongoDB","Workload":"point_64","OpsPerSec":"27220","P99ms":"8.178"},{"Engine":"MongoDB","Workload":"mixed_64","OpsPerSec":"12746","P99ms":"36.27"},{"Engine":"MongoDB","Workload":"write_64","OpsPerSec":"2283","P99ms":"61.391"}]};
+const series=[];
+function save(name,text,type='text/plain'){
+ const a=document.createElement('a'),url=URL.createObjectURL(new Blob([text],{type:type+';charset=utf-8'}));
+ a.download=name;a.href=url;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000)
+}
+$('getCase').onclick=()=>save('compare.tz',records.example);
+$('json').onclick=()=>save('TZ-data.json',JSON.stringify(records,null,2),'application/json');
+function exportData(){
+ const out=[['测试','项目','单位','实现','数值','说明']];
+ for(const card of series)for(const mode of card.modes) for(const [name,n] of mode.rows)out.push([card.name,mode.label,mode.unit,name,n,card.method]);
+ save('TZ-bench.csv','\ufeff'+out.map(row=>row.map(x=>'"'+String(x).replaceAll('"','""')+'"').join(',')).join('\r\n'),'text/csv')
+}
+function silicon(){
+ let traces='',chips='';
+ for(let side=0;side<4;side++){
+ const flip=side%2?-1:1, dir=side>1?-1:1;
+ for(let i=-7;i<=7;i++){
+ let x=310+flip*(109+i*10),y=224+dir*(58-i*5);
+ const end=48+15*((i+11)*31%7);
+ const d='M'+x+' '+y+' l'+flip*38+' '+dir*20+' v'+(dir*(22+5*Math.abs(i)))+' l'+end*flip+' '+dir*end*.53;
+ traces+='<path d="'+d+'" stroke="#428483" stroke-width="1" opacity=".53"/>';
+ if((i+side)%3===0)traces+='<path class="pulse" d="'+d+'" stroke="#88ffdc" stroke-width="2" style="animation-delay:'+(-.34*(i+side+8))+'s"/>';
+ }}
+ $('traces').innerHTML='<g fill="none">'+traces+'</g>';
+ function layer(y,w,h,fill,left,right){
+ const a=w*.52;
+ chips+='<g transform="translate(310 '+y+')"><path fill="'+left+'" d="M-'+w+' 0L0 '+a+'v'+h+'L-'+w+' '+h+'Z"/><path fill="'+right+'" d="M'+w+' 0L0 '+a+'v'+h+'L'+w+' '+h+'Z"/><path d="M0 -'+a+'L'+w+' 0 0 '+a+' -'+w+' 0Z" stroke="#aaffed" stroke-opacity=".65" fill="'+fill+'"/>';
+ for(let i=1;i<26;i++){const x=w*i/26,y=a*(1-i/26);chips+='<path d="M'+x+' '+y+'v'+h+'M-'+x+' '+y+'v'+h+'" stroke="#bfffee" opacity="'+(i%4===0?.42:.13)+'"/>'}
+ chips+='</g>'
+ }
+ layer(250,183,15,'url(#metal)','#132f3d','#175552');
+ layer(237,177,8,'#0f343d','#488485','#06594f');
+ layer(224,169,6,'#175653','#4ad8ac','#16a68a');
+ layer(204,166,17,'url(#metal)','#123042','#0b2a32');
+ for(let n=0;n<7;n++){const w=152-5*n;chips+='<path d="M310 '+(204-w*.52)+'l'+w+' '+w*.52+' -'+w+' '+w*.52+' -'+w+' -'+w*.52+'Z" fill="none" stroke="#69d5b8" opacity=".39"/>'}
+ chips+='<ellipse filter="url(#glow)" cx="310" cy="193" rx="118" ry="53" fill="#51ffd0" opacity=".48"/>';
+ layer(177,116,20,'url(#die)','#0ba487','#166a68');
+ chips+='<g transform="matrix(.86 .447 -.86 .447 310 177)"><rect x="-61" y="-61" width="122" height="122" rx="6" stroke="#126558" fill="none"/><path fill="#083f40" d="M-48 -29H-2V-16H-18V29H-33V-16H-48ZM4 -29H48V-16L23 16H48V29H3V16L29 -16H4Z"/></g>';
+ $('silicon').innerHTML=chips
+}
+silicon();
+const parts=records.example.trim().split(/\n\n/);
+const cases=[
+['生命周期','import std.text\n\n'+parts[1],"fn longest<'a>(a: &'a str, b: &'a str) -> &'a str {\n    if a.len() > b.len() { a } else { b }\n}",'选出字节数更多的字符串','TZ 直接返回字符串值，函数签名里不用标注生命周期。Rust 这里返回借用的切片，用同一个 \'a 标明返回值与输入的关系。两种写法的所有权语义不同。','"AI", "天泽" → "天泽"','book/ch10-03-lifetime-syntax.html'],
+['UTF-8 截取','import std.text\n\n'+parts[2],'fn prefix(s: &str, budget: usize) -> &str {\n    &s[..s.floor_char_boundary(budget)]\n}','给定字节数，保留完整字符','在有效 UTF-8 文本里，TZ 一次调用就能取出符合预算的最长前缀。Rust 先找码点边界，再取切片。这里按码点截断，组合字符可能拆开。','"A天泽", 5 → "A天"','std/primitive.str.html#method.floor_char_boundary'],
+['列表取值',parts[3],'fn at(xs: &[i64], i: usize) -> i64 {\n    xs.get(i).copied().unwrap_or(0)\n}','索引越界，直接返回零','TZ 把越界行为写进函数名。Rust 先取出可选引用，复制数值，再指定默认值。若业务要区分“没找到”和“值为零”，TZ 可以改用 list.get。','[7], 2 → 0','std/option/enum.Option.html#method.copied'],
+['循环下标','import std.math\n\n'+parts[4],'fn wrap(x: i64, size: i64) -> Option<i64> {\n    (size > 0).then(|| x.rem_euclid(size))\n}','负数也能正确回绕','从第 0 格往回走一步，应该落在最后一格。TZ 的 math.mod_euclid 同时处理负下标和非法长度，长度小于等于零时返回 none。','−1, 7 → 6','std/primitive.i64.html#method.rem_euclid'],
+['命名参数',parts.slice(5,7).join('\n\n'),'fn total(price: i64, qty: i64, off: i64) -> i64 {\n    price * qty - off\n}\n\nfn checkout() -> i64 {\n    total(80, 3, 20)\n}','三个整数，谁是数量？','TZ 在调用处保留单价、数量和折扣的名称。即使只看到最后一行，AI 和审阅者也能读出每个数字的用途。Rust 的普通函数调用按位置传参。','80 × 3 − 20 → 220','reference/expressions/call-expr.html']
+];
+function highlight(s){
+ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\b(fn|pure|if|else|return|import|i64|usize|str|string|Option|List|[a-z_]+(?=\())\b/g,t=>'<span class="'+(/^(fn|pure|if|else|return|import)$/.test(t)?'kw':/^(usize|str|i64|string|Option|List)$/.test(t)?'ty':'fn')+'">'+t+'</span>')
+}
+function tabs(el,labels,show,init=0){
+ const buttons=labels.map((label,i)=>{let b=document.createElement('button');b.textContent=label;b.onclick=()=>select(i);el.append(b);return b});
+ function select(i){buttons.forEach((b,k)=>b.setAttribute('aria-pressed',k===i));show(i)}
+ select(init)
+}
+tabs($('syntaxTabs'),cases.map(x=>x[0]),i=>{
+ const [label,tz,rs,title,ex,res,url]=cases[i];
+ $('tz').innerHTML=highlight(tz);$('rs').innerHTML=highlight(rs);
+ $('why').textContent=title;$('ex').textContent=ex;$('out').textContent=res;$('doc').href='https://doc.rust-lang.org/'+url
+});
+document.querySelectorAll('.copy').forEach(b=>b.onclick=async()=>{
+ let ok=false,s=$(b.dataset.lang).textContent;
+ try{await navigator.clipboard.writeText(s);ok=true}catch{
+ let t=document.createElement('textarea');t.value=s;document.body.append(t);t.select();ok=document.execCommand('copy');t.remove()}
+ b.textContent=ok?'已复制 ✓':'请选中代码复制';setTimeout(()=>b.textContent=b.dataset.lang==='tz'?'复制 TZ':'复制 Rust',1600)
+});
+const fmt=(n,d=0)=>n.toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:d});
+const median=a=>{a.sort((a,b)=>a-b);return (a[Math.floor((a.length-1)/2)]+a[Math.floor(a.length/2)])/2};
+function table(rows){return '<div class="scroll"><table>'+rows.map((row,j)=>'<tr>'+row.map(cell=>j?'<td>'+cell+'</td>':'<th>'+cell+'</th>').join('')+'</tr>').join('')+'</table></div>'}
+function card(group,id,name,title,modes,method,raw='',start=0){
+ series.push({name,modes,method});
+ const e=document.createElement('article');e.id=id;e.className='card panel';
+ e.innerHTML='<div class="mast">'+name+'</div><h3>'+title+'</h3><div class="tabs" aria-label="'+name+' 选择指标"></div><div aria-live="polite"><div class="ratio"></div><div class="sub"></div><div class="chart"></div><p class="note"></p></div><details><summary>查看测试条件与数据</summary><div class="method"><p>'+method+'</p>'+raw+'</div></details>';
+ $(group).append(e);
+ const find=s=>e.querySelector('.'+s);
+ tabs(find('tabs'),modes.map(m=>m.label),i=>{
+  const m=modes[i],max=Math.max(...m.rows.map(x=>x[1])),ratio=m.rows[0][1]/m.rows[1][1];
+  find('ratio').textContent=m.head||(m.pct?'+'+fmt(100*(ratio-1),1)+'%':fmt(ratio,m.precision??2)+'×');
+  find('sub').textContent=m.sub+' · '+m.unit;
+  find('note').textContent=m.note;
+  find('chart').innerHTML=m.rows.map(([n,v],j)=>'<div class="'+(j?'':'best')+'"><div class="barlabel"><span>'+n+'</span><span>'+fmt(v,m.dec||0)+'</span></div><div class="bar"><i data-v="'+v+'" style="width:'+100*v/max+'%"></i></div></div>').join('');
+ },start)
+}
+
+const compute=records.compute;
+const speeds=(names,values)=>names.map((n,k)=>[n,values.at(-1)/values[k]]);
+card('cpuCards','python','TZ / PYTHON','同一段浮点循环，快了多少？',[
+ {label:'循环速度',rows:speeds(['TZ','CPython'],[24,1363.52675]),unit:'相对速度',dec:2,precision:1,sub:'TZ 相对 CPython',note:'初值为 17，每轮加 0.5。TZ 直接执行原生指令，CPython 3.12.14 用纯 Python 显式循环。六轮中位耗时分别为 24 和 1,363.53 毫秒。'},
+ {label:'启动到退出',rows:speeds(['TZ','Go','CPython'],[1.77305,3.2354,12.55515]),unit:'相对速度',dec:2,head:'7.08×',sub:'TZ 相对 CPython',note:'只做一轮加法，计入创建进程、输出和退出。TZ 用时 1.77 毫秒，Go 为 3.24 毫秒，Python 为 12.56 毫秒。'}
+],'Windows x86-64，B02 计算用例。大循环只计计算时间，预热后轮换执行 6 次。小任务各跑 30 轮，按中位耗时的倒数计算速度，CPython 归一为 1。Python 通过 -c 运行，未使用向量库。记录见 bin/film-compare/results.md。',
+ table([['循环耗时 / ms','TZ','Python'],...compute.TZ.map((n,i)=>[i+1,n,compute.Python[i]])]));
+card('cpuCards','size','TZ / GO','同样的空间，能装多少份？',[
+ {label:'计算程序',rows:[['TZ',2530304/35840],['Go',1]],dec:2,precision:1,unit:'相对容量',sub:'按完整 EXE 字节数折算',note:'同一 B02 计算用例，TZ 原生程序仅 35 KiB，Go 默认构建约 2.41 MiB。TZ 产物无需携带 Go 运行时。'},
+ {label:'HTTP 服务',rows:[['TZ Router',9074688/186368],['Go Gin',1]],dec:2,unit:'相对容量',sub:'按完整 EXE 字节数折算',note:'实现同一个 JSON 健康检查路由，TZ 为 182 KiB，Go Gin 约 8.65 MiB。Gin 构建已去除符号表和调试信息。'}
+],'只计算 Windows x86-64 可执行文件本身。容量比等于对照 EXE 字节数除以当前 EXE 字节数。Go 同样生成机器码，大小还受运行时、依赖和调试信息影响。B02 采用已归档的默认 Go 构建。HTTP 用例采用 TZ release、Go 1.27.1 与 Gin 1.9.1，Go 链接参数为 -s -w。',
+ table([['完整 EXE / 字节','TZ','Go'],['B02','35,840','2,530,304'],['HTTP','186,368','9,074,688']]));
+function httpModes(data,names,ids,isGin){
+ return [1,16,64].map(c=>{
+ const rows=names.map((name,i)=>[name,median(data.filter(q=>q.Server===ids[i]&&q.Concurrency===c).map(q=>q.RPS))]);
+ return {rows,label:c+' 并发',unit:'请求 / 秒',pct:isGin,sub:isGin?'TZ 相对 Gin 的吞吐提升':'TZ 相对 Python 的吞吐倍数',
+ note:isGin?'TZ 用一份路由声明指定返回字段，Gin 使用结构体生成 JSON。六轮交替执行，三档合计 864,000 次计时请求，校验零错误。':'同一客户端轮换请求三种服务。三档合计 324,000 次计时请求，校验零错误。'+(c===64?'本档 TZ 与 Go 的三轮吞吐范围有重叠。':'')};
+ })
+}
+const ht=(data)=>table([['实现','并发','轮次','请求 / 秒','P99 / μs'],...data.map(x=>[x.Server==='mine'?'TZ':x.Server,x.Concurrency,x.Round+1,fmt(x.RPS,2),x.P99us])]);
+card('httpCards','gin','TZ ROUTER / GO GIN','框架路由与 JSON 输出',httpModes(records.gin,['TZ Router','Go Gin'],['TZ','Gin'],true),
+'Windows x86-64 · Ryzen 7 9700X · Go 1.27.1 · Gin 1.9.1。相同的公开 GET 路由，TZ 使用 std.http_router，Gin 使用 gin.New 和 c.JSON，关闭日志中间件。每连接预热 4 次，每档每轮 24,000 次，显示 6 轮吞吐的中位数。仅测本机 11 字节响应，无数据库。逐轮数据有波动。',ht(records.gin),2);
+card('httpCards','net','TZ / PYTHON / GO','HTTP 传输层吞吐',httpModes(records.http,['TZ 传输层','Python','Go net/http'],['mine','python','go'],false),
+'独立历史测试，见 bin/film-compare/http.jsonl。Windows x86-64，TZ 传输层预览版，CPython 3.12.14 ThreadingHTTPServer，Go 1.27.1 net/http。每连接预热 4 次，每档每轮计时 12,000 次，取 3 轮中位数。所有响应验证协议、状态和正文。',ht(records.http),2);
+function db(id,name,batch,why,ctx){
+ const recordsDB=records[batch].filter(x=>['TZDB',name].includes(x.Engine)&&['point_64','mixed_64','write_64'].includes(x.Workload));
+ const labels=['查余额','九读一写','同步转账'];
+ const modes=['point_64','mixed_64','write_64'].map((w,i)=>{
+ const values=['TZDB',name].map(n=>[n,+recordsDB.find(q=>q.Engine===n&&q.Workload===w).OpsPerSec]);
+ return {label:labels[i],rows:values,unit:['查询 / 秒','操作 / 秒','笔 / 秒'][i],sub:'TZDB 相对 '+name+' 的吞吐倍数',note:[why,'90% 按主键读取，10% 双账户转账。一次转账计一次操作，展示读写混合时的整体吞吐。','两个账户一减一加，提交前同步日志。一次完整转账计一笔。'+(name==='SQLite'?'本轮 TZDB 的 1,024 笔转账共用 65 次日志同步。':'全量账户核对通过。')][i]}
+ });
+ card('dbCards',id,'TZDB / '+name.toUpperCase()+'　·　'+batch.replace('db','DB-'),'TZDB 与 '+name,modes,ctx+' 采用相同的 48 字节逻辑记录，预热负载，三轮中位数。只反映本组端到端调用路径。明细来自 docs/TZDB-'+batch+(name==='SQLite'?'-four-alpine':'-compare')+'-summary.csv。',table([['负载','实现','操作 / 秒','P99 / ms'],...recordsDB.map(q=>[labels[['point_64','mixed_64','write_64'].indexOf(q.Workload)],q.Engine,fmt(+q.OpsPerSec),q.P99ms])]));
+ const summary=$(id).querySelector('details');
+ summary.insertAdjacentHTML('beforebegin','<div class="foot">'+(name==='SQLite'?'均为进程内调用。TZDB 复用写缓冲，两者缓存配置不同。':'TZDB 进程内直调，MySQL 通过本机 Unix 套接字访问。')+'</div>');
+}
+db('mysql','MySQL','db08','按账号直接查余额。TZDB 省去跨进程请求与响应，热主键查询每秒接近 40 万次。','TZDB 使用默认写入实现和 FIFO16。MySQL 8.4.11 使用预编译语句、128 MiB InnoDB 缓冲池，redo 和 binlog 逐次同步。');
+db('sqlite','SQLite','db07','同样嵌入应用，TZDB 通过原生接口点查。每秒完成 385,615 次查询，SQLite 为 83,377 次。','TZDB 使用 128 MiB 页缓存和可复用写缓冲。SQLite 3.50.4 使用 modernc 适配器、WAL、synchronous=FULL，每连接页缓存上限 2 MiB。与 DB-08 属于独立实验。');
+</script></body></html>
