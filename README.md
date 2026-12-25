@@ -2,17 +2,19 @@
 
 这个目录是可直接打包上传 GitHub Releases 的发布包，包含编译器、文档和可运行 demo。
 
-## 2026-12-25 · Windows 编译器修复版
+## 2026-12-25 · Windows 编译器更新版
 
 [下载 tz.exe](https://github.com/zuotang/tz-site/raw/main/tz.exe) · [类型和运行时规则](AI-TZ-GUIDE.md#类型检查与运行时边界) · [反馈问题](https://github.com/zuotang/tz-site/issues)
 
+- 修复 Windows 下重复写入同一个缓存键时更新失败的问题。使用缓存的应用请重新构建。
+- Linux ARM64 静态 ELF 支持超过 16 KiB 的可写状态区。内嵌资源位于状态区之后，无资源的大状态程序由系统加载时补零。
 - 编译器拒绝重复字段、形参、枚举变体、按值递归结构体与不存在的标准模块。修复了 `some`、`ok`、`err` 的载荷类型检查，并支持 `let o = some(1)` 后直接匹配。
 - Windows 原生程序遇到整数除零或模零时报告位置并退出 101。可静态识别的自递归和互递归在栈空间不足时报告函数名并退出 102。
 - 文档补充整数回绕、移位计数、显式转换、字节切片和列表越界的行为。已编译的程序需要用新版编译器重新构建才能获得运行期诊断。
 
-验证范围覆盖本批 9 条反馈的复现用例、Windows 原生执行、两个 Linux 目标交叉构建和 8 个演示入口的类型检查及 Windows 原生构建。全仓回归仍有未通过的用例，包括测试夹具缺失、UI 和后端相关测试。使用前建议验证自己的项目。需要对照时可[下载上一版编译器](https://github.com/zuotang/tz-site/raw/9b75e985a1847028d05ff0e743582f3b0acfee3d/tz.exe)。
+本版在 Windows 上通过 9 条反馈的复现测试，以及 8 个演示入口的类型检查和原生构建。全仓回归中有两项界面输入测试失败，完善测试的按键顺序和就绪检查后，两项均已单独复测通过。Linux 侧完成构建、静态检查和测试包交叉编译，另验证了两个 Linux 目标的样例构建。需要对照时可[下载上一版编译器](https://github.com/zuotang/tz-site/raw/13b1266afd3e1fea41247fdddf121a1b858e4428/tz.exe)。
 
-`tz.exe` SHA-256 为 `8cecb06ad18b001905d864471d5f0aa7e24352a705635734d13ecac42818b0d7`。可使用 PowerShell 的 `Get-FileHash .\tz.exe -Algorithm SHA256` 核对。
+`tz.exe` SHA-256 为 `a70ebb3bb4c18f0e418e194401e0854aa9eb252d29496b152b117d2f549cee1b`。可使用 PowerShell 的 `Get-FileHash .\tz.exe -Algorithm SHA256` 核对。
 
 ## 目录内容
 
