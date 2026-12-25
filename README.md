@@ -2,6 +2,18 @@
 
 这个目录是可直接打包上传 GitHub Releases 的发布包，包含编译器、文档和可运行 demo。
 
+## 2026-12-25 · Windows 编译器修复版
+
+[下载 tz.exe](https://github.com/zuotang/tz-site/raw/main/tz.exe) · [类型和运行时规则](AI-TZ-GUIDE.md#类型检查与运行时边界) · [反馈问题](https://github.com/zuotang/tz-site/issues)
+
+- 编译器拒绝重复字段、形参、枚举变体、按值递归结构体与不存在的标准模块。修复了 `some`、`ok`、`err` 的载荷类型检查，并支持 `let o = some(1)` 后直接匹配。
+- Windows 原生程序遇到整数除零或模零时报告位置并退出 101。可静态识别的自递归和互递归在栈空间不足时报告函数名并退出 102。
+- 文档补充整数回绕、移位计数、显式转换、字节切片和列表越界的行为。已编译的程序需要用新版编译器重新构建才能获得运行期诊断。
+
+验证范围覆盖本批 9 条反馈的复现用例、Windows 原生执行、两个 Linux 目标交叉构建和 8 个演示入口的类型检查及 Windows 原生构建。全仓回归仍有未通过的用例，包括测试夹具缺失、UI 和后端相关测试。使用前建议验证自己的项目。需要对照时可[下载上一版编译器](https://github.com/zuotang/tz-site/raw/9b75e985a1847028d05ff0e743582f3b0acfee3d/tz.exe)。
+
+`tz.exe` SHA-256 为 `8cecb06ad18b001905d864471d5f0aa7e24352a705635734d13ecac42818b0d7`。可使用 PowerShell 的 `Get-FileHash .\tz.exe -Algorithm SHA256` 核对。
+
 ## 目录内容
 
 | 路径 | 说明 |
