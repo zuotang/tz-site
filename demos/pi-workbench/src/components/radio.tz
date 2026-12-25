@@ -1,0 +1,22 @@
+import std.ui
+import std.text
+
+// One controlled choice. The caller owns the selected index; nothing is
+// stored in the widget. Event is supplied by the consuming UI program.
+pub pure fn choose(current: i64, candidate: i64, count: i64) -> i64 {
+    if candidate < 0 || candidate >= count { return current }
+    return candidate
+}
+
+pure fn caption(label: string, checked: bool) -> string {
+    if checked { return "◉  ${label}" }
+    return "○  ${label}"
+}
+
+pub pure fn option(label: string, value: i64, selected: i64, action: Event, skin: Styles) -> View {
+    return ui.button(text: caption(label: label, checked: value == selected), event: action,
+        width: Size.fill, height: Size.fixed(34.0), border_width: 1.0,
+        padding: ui.insets_lr(6.0, 6.0),
+        style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(38, 53, 61) },
+        styles: skin)
+}

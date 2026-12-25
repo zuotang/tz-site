@@ -1,0 +1,123 @@
+// tools_bash.tz — in-process `bash` tool: run a program with an explicit argv
+// (no shell), capture stdout+stderr under a byte cap and a wall-clock timeout.
+import std.mem
+import std.sync
+import std.pipe
+import std.process
+import std.text
+import std.time
+
+fn cat(a: string, b: string) -> string {
+    return text.concat(a: a, b: b)
+}
+
+fn ld64(addr: i64) -> i64 {
+    var value = 0
+    var i = 7
+    loop {
+        if i < 0 { break }
+        value = value << 8
+        value = value | mem.read_u8(addr: addr + i, len: 1)
+        i = i - 1
+    }
+    return value
+}
+
+pub fn run(prog: string, argv: List<string>, cap: i64, timeout_ms: i64) -> string {
+    return run_controlled(prog: prog, argv: argv, cap: cap, timeout_ms: timeout_ms, stop: 0)
+}
+
+pub fn run_controlled(prog: string, argv: List<string>, cap: i64, timeout_ms: i64, stop: i64) -> string {
+    var cap_v = cap
+    var limit_ms = timeout_ms
+    if text.len(prog) == 0 { return "ERROR BAD_INPUT: prog required" }
+    if cap_v < 1024 { cap_v = 1024 }
+    if cap_v > 262144 { cap_v = 262144 }
+    if limit_ms < 100 { limit_ms = 100 }
+    let buf = mem.alloc(size: cap_v, flags: 3)
+    let ends = mem.alloc(size: 16, flags: 3)
+    let inEnds = mem.alloc(size: 16, flags: 3)
+    if buf == 0 || ends == 0 || inEnds == 0 {
+        if buf != 0 { mem.free(addr: buf, size: cap_v) }
+        if ends != 0 { mem.free(addr: ends, size: 16) }
+        if inEnds != 0 { mem.free(addr: inEnds, size: 16) }
+        return "ERROR REPORT alloc"
+    }
+    match pipe.create(out: ends) {
+        ok(v) => {}
+        err(e) => {
+            mem.free(addr: buf, size: cap_v)
+            mem.free(addr: ends, size: 16)
+            mem.free(addr: inEnds, size: 16)
+            return "ERROR REPORT pipe"
+        }
+    }
+    let rd = ld64(addr: ends + 0)
+    let wr = ld64(addr: ends + 8)
+    match pipe.create(out: inEnds) {
+        ok(v) => {}
+        err(e) => {
+            pipe.close(fd: rd)
+            pipe.close(fd: wr)
+            mem.free(addr: buf, size: cap_v)
+            mem.free(addr: ends, size: 16)
+            mem.free(addr: inEnds, size: 16)
+            return "ERROR REPORT pipe"
+        }
+    }
+    let inRd = ld64(addr: inEnds + 0)
+    let inWr = ld64(addr: inEnds + 8)
+    let child = process.spawn_attached(path: prog, args: argv, flags: 0, stdin_end: inRd, stdout_end: wr, stderr_end: wr)
+    pipe.close(fd: inWr)
+    if child == 0 {
+        pipe.close(fd: rd)
+        pipe.close(fd: wr)
+        pipe.close(fd: inRd)
+        mem.free(addr: buf, size: cap_v)
+        mem.free(addr: ends, size: 16)
+        mem.free(addr: inEnds, size: 16)
+        return cat("ERROR SPAWN: ", prog)
+    }
+    // spawn_attached consumed the child ends on success.
+    let started = time.now()
+    var used = 0
+    var stopped = false
+    loop {
+        if stop != 0 && sync.atomic_load(addr: stop) != 0 { stopped = true break }
+        let now = time.now()
+        if now - started > limit_ms { break }
+        match pipe.read(fd: rd, out: buf + used, cap: cap_v - used, timeout_ms: 200) {
+            ok(n) => {
+                if n == 0 { break }
+                used = used + n
+                if used >= cap_v { break }
+            }
+            err(e) => {
+                if e != 0 - 1 { break }
+            }
+        }
+    }
+    var timed_out = 0
+    if time.now() - started > limit_ms { timed_out = 1 }
+    process.terminate(handle: child)
+    var exit_code = 0 - 1
+    match process.wait(handle: child) {
+        ok(v) => { exit_code = v }
+        err(e) => {}
+    }
+    process.close(handle: child)
+    pipe.close(fd: rd)
+    // Copy the captured bytes into a heap string before releasing the buffer.
+    let view = text.from_address(addr: buf, len: used)
+    let out = text.substr(view, 0, used)
+    mem.free(addr: buf, size: cap_v)
+    mem.free(addr: ends, size: 16)
+    mem.free(addr: inEnds, size: 16)
+    var status = "OK"
+    if used >= cap_v { status = "OUTPUT_LIMIT" }
+    if timed_out == 1 { status = "TIMEOUT" }
+    if stopped { status = "CANCELLED" }
+    let footer = cat(cat("[Bash status=", status), cat(cat(" exit=", text.from_i64(v: exit_code)), cat(" bytes=", cat(text.from_i64(v: used), "]"))))
+    if used == 0 { return footer }
+    return cat(cat(out, "\n"), footer)
+}

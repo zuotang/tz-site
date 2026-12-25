@@ -1,0 +1,805 @@
+// Native Windows music player. Double-click for the adjacent audio_sample.mp3.
+// Local WAV/MP3 use the same streaming decoder as video; decode stays off the UI thread.
+import std.audio
+import std.controls
+import std.fs
+import std.mem
+import std.video
+import std.media
+import std.media_net
+import std.sync
+import std.sys
+import std.text
+import std.time
+import std.ui
+import std.ui_player
+
+const PICK_CAP = 65536
+const PCM_PACKET = 262144
+const PCM_CAP = 262148
+const WIN_BEGIN = 32
+const WIN_END = 40
+const WIN_EOF = 48
+const WIN_BYTES = 56
+const CHUNK_FRAMES = 1024
+const CHUNK_BYTES = 4096
+
+struct State {
+    playing: i64, position: i64, duration: i64, percent: i64,
+    seek_id: i64, seek_ms: i64, open_id: i64,
+    volume: i64, muted: i64, rate: i64, repeat_on: i64,
+    track_name: string, subtitle: string, status: string,
+    link: string, submitted_link: string, link_id: i64
+}
+struct Pulse { position: i64, duration: i64, percent: i64, status: string }
+struct LoadResult { playing: i64, position: i64, duration: i64, percent: i64, rate: i64, track_name: string, subtitle: string, status: string }
+struct SetPlaying { playing: i64, status: string }
+struct Track { pcm: i64, frames: i64, hz: i64, channels: i64, kind: i64, device: i64, decoder: i64, window: i64, bridge: i64, worker: i64, source: i64 }
+enum Event { link_changed(string), open_link, open_file, toggle, stop, back, forward, seek(i64), gain(i64), mute, speed, repeat }
+
+pure fn clamp(value: i64, top: i64) -> i64 {
+    if value < 0 { return 0 }
+    if value > top { return top }
+    return value
+}
+
+pure fn toggle_label(playing: i64) -> string {
+    if playing == 1 { return "Ⅱ 暂停" }
+    return "▶ 播放"
+}
+pure fn mute_label(muted: i64) -> string {
+    if muted != 0 { return "取消静音" }
+    return "静音"
+}
+pure fn repeat_label(value: i64) -> string {
+    if value != 0 { return "循环开" }
+    return "循环"
+}
+pure fn speed_label(rate: i64) -> string {
+    if rate == 50 { return "0.5×" }
+    if rate == 75 { return "0.75×" }
+    if rate == 125 { return "1.25×" }
+    if rate == 150 { return "1.5×" }
+    if rate == 175 { return "1.75×" }
+    if rate == 200 { return "2×" }
+    return "1×"
+}
+pure fn audible_volume(volume: i64, muted: i64) -> i64 {
+    if muted != 0 { return 0 }
+    return volume
+}
+
+
+pure fn view(state: State) -> View {
+    return controls.canvas(content: ui.scroll(width: Size.fill, height: Size.fill, child:
+        ui.column(width: Size.fill, gap: 9.0, children: [
+            controls.heading(label: "音乐播放器"),
+            controls.card(children: [
+                ui_player.music_header(title: state.track_name, subtitle: state.subtitle, open: Event.open_file,
+                    cover: ui_player.orbit_cover()),
+                ui.column(width: Size.fill, gap: 2.0, children: [
+                    ui_player.timeline(position: state.position, duration: state.duration, percent: state.percent,
+                        changed: seek(state.percent), dark: false),
+                    ui.row(width: Size.fill, height: Size.fixed(34.0), gap: 4.0, align: Align.center, children: [
+                        ui_player.play_key(playing: state.playing != 0, action: Event.toggle),
+                        ui_player.text_key(value: "−5s", label: "后退五秒", action: Event.back, dark: false),
+                        ui_player.text_key(value: "+5s", label: "前进五秒", action: Event.forward, dark: false),
+                        ui_player.mute_key(muted: state.muted != 0, action: Event.mute, dark: false),
+                        ui_player.slider(label: "音量", value: audible_volume(volume: state.volume, muted: state.muted), changed: gain(state.volume), dark: false),
+                        ui_player.text_key(value: speed_label(state.rate), label: "调整倍速", action: Event.speed, dark: false),
+                        ui_player.icon(asset: "player_loop", label: repeat_label(state.repeat_on), action: Event.repeat, dark: false, active: state.repeat_on != 0),
+                        ui_player.icon(asset: "player_stop", label: "停止", action: Event.stop, dark: false, active: false)
+                    ])
+                ]),
+                controls.muted_wrap(label: state.status)
+            ]),
+            ui.row(width: Size.fill, gap: 8.0, children: [
+                ui.input(value: state.link, event: Event.link_changed, submit: Event.open_link,
+                    placeholder: "Paste an HTTPS audio link", width: Size.fixed(260.0), height: Size.fixed(32.0)),
+                controls.primary(label: "Open link", action: Event.open_link)
+            ]),
+            ])
+        ])))
+}
+
+
+pure fn jump(state: State, at: i64) -> State {
+    let p = clamp(at, state.duration)
+    var pct = 0
+    if state.duration > 0 { pct = p * 100 / state.duration }
+    return State { ..state, position: p, percent: pct, seek_id: state.seek_id + 1, seek_ms: p }
+}
+
+pure fn update(state: State, event: Event) -> State {
+    match event {
+        link_changed(value) => { return State { ..state, link: value } }
+        open_link => {
+            if text.len(state.link) > 0 && text.len(state.link) <= 4095 {
+                return State { ..state, submitted_link: state.link, link_id: state.link_id + 1 }
+            }
+            return state
+        }
+        open_file => { return State { ..state, open_id: state.open_id + 1 } }
+        toggle => {
+            if state.duration == 0 { return state }
+            if state.playing == 1 { return State { ..state, playing: 0, status: "已暂停" } }
+            if state.position >= state.duration {
+                return State { ..state, playing: 1, position: 0, percent: 0, seek_id: state.seek_id + 1, seek_ms: 0, status: "正在播放" }
+            }
+            return State { ..state, playing: 1, status: "正在播放" }
+        }
+        stop => {
+            return State { ..state, playing: 0, position: 0, percent: 0, seek_id: state.seek_id + 1, seek_ms: 0, status: "已停止" }
+        }
+        back => { let next = jump(state, state.position - 5000) return next }
+        forward => { let next = jump(state, state.position + 5000) return next }
+        seek(value) => { let next = jump(state, state.duration * clamp(value, 100) / 100) return next }
+        gain(value) => { return State { ..state, volume: clamp(value, 100), muted: 0 } }
+        mute => { return State { ..state, muted: 1 - state.muted } }
+        speed => {
+            if state.rate >= 200 { return State { ..state, rate: 50 } }
+            return State { ..state, rate: state.rate + 25 }
+        }
+        repeat => { return State { ..state, repeat_on: 1 - state.repeat_on } }
+    }
+}
+
+fn r64(at: i64) -> i64 { return mem.read_i64_fast(addr: at, len: 8) }
+fn put64(at: i64, value: i64) -> i64 { return mem.write_i64_fast(addr: at, len: 8, value: value) }
+fn invalid_track() -> Track { return Track { pcm: 0, frames: 0, hz: 0, channels: 0, kind: 0, device: 0, decoder: 0, window: 0, bridge: 0, worker: 0, source: 0 } }
+
+fn online(path: string) -> bool {
+    return text.starts_with(path, "https://") || text.starts_with(path, "http://127.0.0.1:")
+}
+
+fn media_worker(bridge: i64) -> i64 { return video.source_bridge_run(bridge) }
+
+fn open_track(path: string, info: i64, bridge: i64, worker: i64, mail: i64) -> Track {
+    let empty = invalid_track()
+    if text.len(path) == 0 { return empty }
+    var source = 0
+    var decoder = 0
+    if online(path) {
+        var cache = sys.getenv("LOCALAPPDATA")
+        if text.len(cache) == 0 { cache = "." }
+        cache = text.concat(cache, "/TZVideoCache")
+        if bridge == 0 || worker == 0 { return empty }
+        var suffix = path
+        match text.find(path, "?") { some(pos) => { suffix = text.substr(path, 0, pos) } none => {} }
+        var kind = 1
+        if text.ends_with(suffix, ".wav") || text.ends_with(suffix, ".WAV") { kind = 2 }
+        video.source_bridge_format(bridge: bridge, kind: kind)
+        source = media_net.open_transport(url: path, cache_root: cache, block_bytes: 262144, diag: 0,
+            https_transport: video.https_callback())
+        if source != 0 { decoder = video.open_source(bridge: bridge, source: source, info: info, target: 0) }
+    } else {
+        match text.find(path, "://") { some(pos) => { return empty } none => {} }
+        decoder = video.open(path: path, info: info)
+    }
+    if decoder == 0 {
+        retire_bridge(mail: mail, bridge: bridge, reader: worker)
+        return empty
+    }
+    let hz = video.info_audio_hz(info)
+    let channels = video.info_audio_channels(info)
+    let duration = video.info_duration(info)
+    if video.info_width(info) != 0 || video.info_has_audio(info) == 0 ||
+        hz < 8000 || hz > 192000 || channels < 1 || channels > 2 || duration <= 0 {
+        video.close(decoder)
+        retire_bridge(mail: mail, bridge: bridge, reader: worker)
+        return empty
+    }
+    let frames = (duration / 10000000) * hz + ((duration % 10000000) * hz + 5000000) / 10000000
+    let pcm = mem.alloc(size: PCM_CAP, flags: 3)
+    let window = mem.alloc(size: WIN_BYTES, flags: 3)
+    if pcm == 0 || window == 0 || frames <= 0 {
+        if pcm != 0 { mem.free(addr: pcm, size: PCM_CAP) }
+        if window != 0 { mem.free(addr: window, size: WIN_BYTES) }
+        video.close(decoder)
+        retire_bridge(mail: mail, bridge: bridge, reader: worker)
+        return empty
+    }
+    put64(window + WIN_BEGIN, 0)
+    put64(window + WIN_END, 0)
+    put64(window + WIN_EOF, 0)
+    var kind = 2
+    if video.info_audio_subtype(info) == 1 || video.info_audio_subtype(info) == 3 { kind = 1 }
+    let dev = audio.device_open(src_hz: hz, src_channels: channels, info: info)
+    if dev == 0 {
+        mem.free(addr: pcm, size: PCM_CAP)
+        mem.free(addr: window, size: WIN_BYTES)
+        video.close(decoder)
+        retire_bridge(mail: mail, bridge: bridge, reader: worker)
+        return empty
+    }
+    return Track { pcm: pcm, frames: frames, hz: hz, channels: channels, kind: kind,
+        device: dev, decoder: decoder, window: window, bridge: bridge, worker: worker, source: source }
+}
+
+fn close_track(item: Track, mail: i64) -> i64 {
+    if item.device != 0 {
+        audio.device_stop(item.device)
+        audio.device_close(item.device)
+    }
+    if item.decoder != 0 { video.close(item.decoder) }
+    retire_bridge(mail: mail, bridge: item.bridge, reader: item.worker)
+    if item.pcm != 0 { mem.free(addr: item.pcm, size: PCM_CAP) }
+    if item.window != 0 { mem.free(addr: item.window, size: WIN_BYTES) }
+    return 0
+}
+
+fn seek_pcm(track: Track, frame: i64) -> i64 {
+    let w = track.window
+    let ts = (frame / track.hz) * 10000000 + (frame % track.hz) * 10000000 / track.hz
+    if video.seek(decoder: track.decoder, time_100ns: ts) != 0 { return -1 }
+    put64(w + WIN_BEGIN, frame)
+    put64(w + WIN_END, frame)
+    put64(w + WIN_EOF, 0)
+    return 0
+}
+
+// Pull one more PCM packet, preserving at most the last frame for interpolation
+// across the boundary. PCM samples remain interleaved and owned by the worker.
+fn fill_pcm(track: Track, left: i64, right: i64) -> i64 {
+    let w = track.window
+    if left < r64(w + WIN_BEGIN) || left > r64(w + WIN_END) + 1 {
+        if seek_pcm(track: track, frame: left) != 0 { return -1 }
+    }
+    let stride = track.channels * 2
+    while right >= r64(w + WIN_END) && r64(w + WIN_EOF) == 0 {
+        let end = r64(w + WIN_END)
+        let begin = r64(w + WIN_BEGIN)
+        var keep = 0
+        if end > begin && left == end - 1 {
+            keep = 1
+            let last = track.pcm + (end - begin - 1) * stride
+            if last != track.pcm { mem.copy(dst: track.pcm, src: last, len: stride) }
+        }
+        put64(w, track.pcm + keep * stride)
+        put64(w + 8, PCM_PACKET)
+        let got = video.read_audio(decoder: track.decoder, req: w)
+        if got < 0 { return -1 }
+        if got == 0 {
+            put64(w + WIN_BEGIN, end - keep)
+            put64(w + WIN_EOF, 1)
+            break
+        }
+        let n = r64(w + 16)
+        if n <= 0 || n > PCM_PACKET || n % stride != 0 { return -1 }
+        put64(w + WIN_BEGIN, end - keep)
+        put64(w + WIN_END, end + n / stride)
+    }
+    if left < r64(w + WIN_BEGIN) || left >= r64(w + WIN_END) { return 0 }
+    return 1
+}
+
+
+fn read_s16(at: i64) -> i64 {
+    let val = mem.read_u8_fast(addr: at, len: 1) | (mem.read_u8_fast(addr: at + 1, len: 1) << 8)
+    if val >= 32768 { return val - 65536 }
+    return val
+}
+
+fn resample(track: Track, out: i64, start: i64, rate: i64, gain: i64, frames: i64) -> i64 {
+    var i = 0
+    while i < frames {
+        let pos = start + i * rate
+        let left = pos / 100
+        if left >= track.frames { return i }
+        let frac = pos % 100
+        var right = left + 1
+        if right >= track.frames { right = left }
+        let fill = fill_pcm(track: track, left: left, right: right)
+        if fill < 0 { return -1 }
+        if fill == 0 { return i }
+        if right >= r64(track.window + WIN_END) { right = left }
+        let begin = r64(track.window + WIN_BEGIN)
+        var c = 0
+        while c < track.channels {
+            let a = read_s16(track.pcm + ((left - begin) * track.channels + c) * 2)
+            let b = read_s16(track.pcm + ((right - begin) * track.channels + c) * 2)
+            let sample = ((a * (100 - frac) + b * frac) * gain) / 10000
+            let dest = out + (i * track.channels + c) * 2
+            mem.write_u8_fast(addr: dest, len: 1, value: sample & 255)
+            mem.write_u8_fast(addr: dest + 1, len: 1, value: (sample >> 8) & 255)
+            c = c + 1
+        }
+        i = i + 1
+    }
+    return i
+}
+
+fn choose_file(buf: i64) -> string {
+    let n = ui.pick_files_into(out: buf, cap: PICK_CAP)
+    if n <= 0 { return "" }
+    let paths = controls.file_paths(data: text.from_address(addr: buf, len: n), picker: true)
+    if list.len(paths) != 1 { return "" }
+    return list.get_or_zero(paths, 0)
+}
+
+
+const M_RUN = 0
+const M_LOCK = 8
+const M_JOB = 16
+const M_PATH_LEN = 24
+const M_AUTO = 32
+const M_ACK = 40
+const M_PLAY = 48
+const M_SEEK = 56
+const M_SEEK_MS = 64
+const M_VOLUME = 72
+const M_MUTED = 80
+const M_RATE = 88
+const M_REPEAT = 96
+const M_RESULT = 104
+const M_RESULT_JOB = 112
+const M_ACTION = 120
+const M_RESULT_PLAY = 128
+const M_RESULT_KIND = 136
+const M_PULSE = 144
+const M_POS = 152
+const M_DUR = 160
+const M_PERCENT = 168
+const M_STATUS = 176
+const M_STATUS_LEN = 184
+const M_BRIDGE = 192
+const M_READER = 200
+const M_HANDOFF = 208
+const M_RETIRE = 224
+const M_PATH = 288
+const M_BYTES = 4384
+
+fn mail_try(mail: i64) -> bool {
+    return sync.atomic_cas(addr: mail + M_LOCK, expected: 0, desired: 1) == 1
+}
+
+fn mail_release(mail: i64) -> i64 {
+    return sync.atomic_store(addr: mail + M_LOCK, value: 0)
+}
+
+fn retire_bridge(mail: i64, bridge: i64, reader: i64) -> i64 {
+    if bridge == 0 { return 0 }
+    loop {
+        if mail_try(mail) {
+            var i = M_RETIRE
+            while i < M_PATH {
+                if r64(mail + i) == 0 {
+                    put64(mail + i, bridge)
+                    put64(mail + i + 8, reader)
+                    mail_release(mail)
+                    return 0
+                }
+                i = i + 16
+            }
+            mail_release(mail)
+        }
+        time.sleep(ms: 1)
+    }
+    return 0
+}
+
+fn reap_bridges(mail: i64) -> i64 {
+    while mail_try(mail) {
+        var i = M_RETIRE
+        while i < M_PATH && r64(mail + i) == 0 { i = i + 16 }
+        if i == M_PATH { mail_release(mail) return 0 }
+        let bridge = r64(mail + i)
+        let reader = r64(mail + i + 8)
+        put64(mail + i, 0)
+        put64(mail + i + 8, 0)
+        mail_release(mail)
+        video.source_bridge_close(box: bridge, worker: reader)
+    }
+    return 0
+}
+
+fn report(mail: i64, job: i64, mode: i64, playing: i64, kind: i64, pos: i64, dur: i64, pct: i64, status: string) -> i64 {
+    loop {
+        if mail_try(mail) { break }
+        if sync.atomic_load(addr: mail + M_RUN) == 0 { return 0 }
+        time.sleep(ms: 1)
+    }
+    if r64(mail + M_JOB) == job {
+        if mode != 0 {
+            put64(mail + M_RESULT, r64(mail + M_RESULT) + 1)
+            put64(mail + M_RESULT_JOB, job)
+            put64(mail + M_ACTION, mode)
+            put64(mail + M_RESULT_PLAY, playing)
+            put64(mail + M_RESULT_KIND, kind)
+        }
+        put64(mail + M_PULSE, r64(mail + M_PULSE) + 1)
+        put64(mail + M_POS, pos)
+        put64(mail + M_DUR, dur)
+        put64(mail + M_PERCENT, pct)
+        // Only static player status literals cross this mailbox. No managed
+        // strings or UI state are created or edited on the decoder thread.
+        put64(mail + M_STATUS, text.addr(status))
+        put64(mail + M_STATUS_LEN, text.len(status))
+    }
+    mail_release(mail)
+    return 0
+}
+
+fn send_track(mail: i64, path: string, auto: i64) -> i64 {
+    let n = text.len(path)
+    if n <= 0 || n > 4095 { return 0 }
+    if sync.atomic_load(addr: mail + M_JOB) != sync.atomic_load(addr: mail + M_HANDOFF) { return -1 }
+    var bridge = 0
+    var worker = 0
+    if online(path) {
+        bridge = video.source_bridge_new(run_addr: mail + M_RUN)
+        if bridge == 0 { return 0 }
+        worker = thread.spawn(media_worker, bridge)
+        if worker == 0 { video.source_bridge_close(box: bridge, worker: 0) return 0 }
+    }
+    loop {
+        if mail_try(mail) { break }
+        time.sleep(ms: 1)
+    }
+    put64(mail + M_BRIDGE, bridge)
+    put64(mail + M_READER, worker)
+    mem.copy(dst: mail + M_PATH, src: text.addr(path), len: n)
+    put64(mail + M_PATH_LEN, n)
+    put64(mail + M_AUTO, auto)
+    let job = r64(mail + M_JOB) + 1
+    put64(mail + M_JOB, job)
+    mail_release(mail)
+    return job
+}
+
+fn publish_commands(mail: i64, snap: i64, ack: i64) -> i64 {
+    if ui.state_get_into(out: snap, cap: sizeof(State)) <= 0 { return 0 }
+    if mail_try(mail) == false { return 0 }
+    put64(mail + M_PLAY, r64(snap + offsetof(State, playing)))
+    put64(mail + M_SEEK, r64(snap + offsetof(State, seek_id)))
+    put64(mail + M_SEEK_MS, r64(snap + offsetof(State, seek_ms)))
+    put64(mail + M_VOLUME, r64(snap + offsetof(State, volume)))
+    put64(mail + M_MUTED, r64(snap + offsetof(State, muted)))
+    put64(mail + M_RATE, r64(snap + offsetof(State, rate)))
+    put64(mail + M_REPEAT, r64(snap + offsetof(State, repeat_on)))
+    put64(mail + M_ACK, ack)
+    mail_release(mail)
+    return 0
+}
+
+fn control(initial: string, demo: i64, mail: i64) -> i64 {
+    let snap = mem.alloc(size: sizeof(State), flags: 3)
+    let picker = mem.alloc(size: PICK_CAP, flags: 3)
+    if snap == 0 || picker == 0 {
+        if snap != 0 { mem.free(addr: snap, size: sizeof(State)) }
+        if picker != 0 { mem.free(addr: picker, size: PICK_CAP) }
+        return 1
+    }
+    var path = initial
+    var auto = 0
+    var built_in = demo
+    if online(path) { auto = 1 }
+    var req = 0
+    var file_seen = 0
+    var link_seen = 0
+    var reply_seen = 0
+    var pulse_seen = 0
+    var ack = 0
+    var title = ""
+    while sync.atomic_load(addr: mail + M_RUN) != 0 {
+        if ui.state_get_into(out: snap, cap: sizeof(State)) > 0 {
+            let files = r64(snap + offsetof(State, open_id))
+            let links = r64(snap + offsetof(State, link_id))
+            if files != file_seen {
+                file_seen = files
+                path = choose_file(picker)
+                auto = 1
+                built_in = 0
+            }
+            if links != link_seen {
+                link_seen = links
+                let at = snap + offsetof(State, submitted_link)
+                path = text.from_address(addr: r64(at), len: r64(at + 8))
+                if online(path) == false {
+                    path = ""
+                    ui.state_set(value: SetPlaying { playing: r64(snap + offsetof(State, playing)), status: "Use a direct HTTPS audio link" })
+                }
+                auto = 1
+                built_in = 0
+            }
+            if text.len(path) > 0 {
+                title = "Online audio"
+                if online(path) == false { title = fs.path_base(path: path) }
+                let queued = send_track(mail: mail, path: path, auto: auto)
+                if queued > 0 {
+                    req = queued
+                    ui.state_set(value: SetPlaying { playing: 0, status: "Opening audio..." })
+                }
+                if queued >= 0 { path = "" }
+            }
+        }
+        if mail_try(mail) {
+            let reply = r64(mail + M_RESULT)
+            let job = r64(mail + M_RESULT_JOB)
+            let pulse_id = r64(mail + M_PULSE)
+            let mode = r64(mail + M_ACTION)
+            let playing = r64(mail + M_RESULT_PLAY)
+            let kind = r64(mail + M_RESULT_KIND)
+            let pos = r64(mail + M_POS)
+            let dur = r64(mail + M_DUR)
+            let pct = r64(mail + M_PERCENT)
+            let status = text.from_address(addr: r64(mail + M_STATUS), len: r64(mail + M_STATUS_LEN))
+            mail_release(mail)
+            if reply != reply_seen && req == job {
+                reply_seen = reply
+                ack = job
+                if mode == 1 {
+                    var subtitle = "WAV"
+                    if kind == 2 { subtitle = "MP3" }
+                    if built_in != 0 {
+                        title = "微光序曲"
+                        subtitle = "钢琴合成曲 · TZ Studio"
+                    }
+                    ui.state_set(value: LoadResult { playing: playing, position: 0, duration: dur, percent: 0, rate: 100,
+                        track_name: title, subtitle: subtitle, status: status })
+                    pulse_seen = pulse_id
+                } else {
+                    ui.state_set(value: SetPlaying { playing: playing, status: status })
+                }
+            }
+            if req == job && ack == job && pulse_id != pulse_seen {
+                pulse_seen = pulse_id
+                ui.state_set(value: Pulse { position: pos, duration: dur, percent: pct, status: status })
+            }
+        }
+        reap_bridges(mail)
+        publish_commands(mail: mail, snap: snap, ack: ack)
+        time.sleep(ms: 8)
+    }
+    mem.free(addr: snap, size: sizeof(State))
+    mem.free(addr: picker, size: PICK_CAP)
+    return 0
+}
+
+
+fn playback(mail: i64) -> i64 {
+    let snap = mem.alloc(size: sizeof(State), flags: 3)
+    let info = mem.alloc(size: 96, flags: 3)
+    let req = mem.alloc(size: 24, flags: 3)
+    let picker = mem.alloc(size: 4096, flags: 3)
+    let chunk = mem.alloc(size: CHUNK_BYTES, flags: 3)
+    if snap == 0 || info == 0 || req == 0 || picker == 0 || chunk == 0 {
+        if snap != 0 { mem.free(addr: snap, size: sizeof(State)) }
+        if info != 0 { mem.free(addr: info, size: 96) }
+        if req != 0 { mem.free(addr: req, size: 24) }
+        if picker != 0 { mem.free(addr: picker, size: 4096) }
+        if chunk != 0 { mem.free(addr: chunk, size: CHUNK_BYTES) }
+        return 1
+    }
+    var media_item = invalid_track()
+    var playing = 0
+    var open_seen = 0
+    var seek_seen = 0
+    var base = 0
+    var fed = 0
+    var capacity = 0
+    var rate = 100
+    var gain = 70
+    var publish = 0
+    var current_status = "Paused"
+    while sync.atomic_load(addr: mail + M_RUN) != 0 {
+        if mail_try(mail) {
+            let request = r64(mail + M_JOB)
+            let ack = r64(mail + M_ACK)
+            let auto = r64(mail + M_AUTO)
+            var n = 0
+            var bridge = 0
+            var reader = 0
+            if request != open_seen {
+                bridge = r64(mail + M_BRIDGE)
+                reader = r64(mail + M_READER)
+                put64(mail + M_BRIDGE, 0)
+                put64(mail + M_READER, 0)
+                sync.atomic_store(addr: mail + M_HANDOFF, value: request)
+                n = r64(mail + M_PATH_LEN)
+                mem.copy(dst: picker, src: mail + M_PATH, len: n)
+            }
+            put64(snap + offsetof(State, playing), r64(mail + M_PLAY))
+            put64(snap + offsetof(State, seek_id), r64(mail + M_SEEK))
+            put64(snap + offsetof(State, seek_ms), r64(mail + M_SEEK_MS))
+            put64(snap + offsetof(State, rate), r64(mail + M_RATE))
+            put64(snap + offsetof(State, volume), r64(mail + M_VOLUME))
+            put64(snap + offsetof(State, muted), r64(mail + M_MUTED))
+            put64(snap + offsetof(State, repeat_on), r64(mail + M_REPEAT))
+            mail_release(mail)
+            if request != open_seen {
+                open_seen = request
+                let next = open_track(path: text.from_address(addr: picker, len: n), info: info, bridge: bridge, worker: reader, mail: mail)
+                if next.device != 0 {
+                    close_track(item: media_item, mail: mail)
+                    media_item = next
+                    seek_seen = r64(snap + offsetof(State, seek_id))
+                    rate = 100
+                    capacity = audio.device_free_frames(media_item.device)
+                    gain = audible_volume(volume: r64(snap + offsetof(State, volume)), muted: r64(snap + offsetof(State, muted)))
+                    playing = 0
+                    base = 0
+                    fed = 0
+                    if auto != 0 && audio.device_start(media_item.device) == 0 { playing = 1 }
+                    current_status = "Paused"
+                    if playing != 0 { current_status = "Playing" }
+                     report(mail: mail, job: open_seen, mode: 1, playing: playing, kind: next.kind, pos: 0, dur: next.frames * 1000 / next.hz, pct: 0, status: current_status)
+                    continue
+                }
+                close_track(item: media_item, mail: mail)
+                media_item = invalid_track()
+                playing = 0
+                 report(mail: mail, job: open_seen, mode: 1, playing: 0, kind: 0, pos: 0, dur: 0, pct: 0, status: "Could not open audio. Use a direct HTTPS MP3 or WAV link.")
+                continue
+            }
+            if ack != open_seen { time.sleep(ms: 8) continue }
+
+            if media_item.device != 0 {
+                let dev = media_item.device
+                let track = media_item
+                let total = track.frames * 100
+                let seek_request = r64(snap + offsetof(State, seek_id))
+                let new_rate = r64(snap + offsetof(State, rate))
+                let new_gain = audible_volume(volume: r64(snap + offsetof(State, volume)), muted: r64(snap + offsetof(State, muted)))
+                let wanted = r64(snap + offsetof(State, playing))
+                var position = clamp(base + audio.device_played(dev) * rate, total)
+                if seek_request != seek_seen || rate != new_rate || gain != new_gain {
+                    if seek_request != seek_seen {
+                        seek_seen = seek_request
+                        position = clamp(r64(snap + offsetof(State, seek_ms)) * track.hz / 10, total)
+                    }
+                    audio.device_stop(dev)
+                    audio.device_reset(dev)
+                    // Don't seek the decoder for a gain/rate change if its
+                    // current PCM packet still contains the new position.
+                    let frame = position / 100
+                    if frame < track.frames && (frame < r64(track.window + WIN_BEGIN) ||
+                        frame >= r64(track.window + WIN_END)) {
+                        if seek_pcm(track: track, frame: frame) != 0 {
+                            close_track(item: media_item, mail: mail)
+                            media_item = invalid_track()
+                            playing = 0
+                             report(mail: mail, job: open_seen, mode: 2, playing: 0, kind: 0, pos: 0, dur: 0, pct: 0, status: "Unable to seek this audio file")
+                            continue
+                        }
+                    }
+                    base = position
+                    fed = 0
+                    rate = new_rate
+                    gain = new_gain
+                    playing = 0
+                    if wanted != 0 && audio.device_start(dev) == 0 { playing = 1 }
+                } else {
+                    if wanted != playing {
+                        if wanted == 0 {
+                            audio.device_stop(dev)
+                            playing = 0
+                        } else {
+                            if audio.device_start(dev) == 0 { playing = 1 }
+                        }
+                    }
+                }
+                if playing != 0 {
+                    current_status = "正在播放"
+                    let free = audio.device_free_frames(dev)
+                    let room = clamp(free, CHUNK_FRAMES)
+                    let at = base + fed * rate
+                    if room > 0 && at < total {
+                        var n = resample(track: track, out: chunk, start: at, rate: rate, gain: gain, frames: room)
+                        if n < 0 {
+                            close_track(item: media_item, mail: mail)
+                            media_item = invalid_track()
+                            playing = 0
+                             report(mail: mail, job: open_seen, mode: 2, playing: 0, kind: 0, pos: 0, dur: 0, pct: 0, status: "Unable to decode this audio file")
+                            continue
+                        }
+                        // Supply a tiny zero tail when sample-rate conversion would truncate the last block.
+                        if n > 0 && n < 32 && room >= 32 && (at + n * rate >= total || r64(track.window + WIN_EOF) != 0) {
+                            var byte_at = n * track.channels * 2
+                            while byte_at < 32 * track.channels * 2 {
+                                mem.write_u8_fast(addr: chunk + byte_at, len: 1, value: 0)
+                                byte_at = byte_at + 1
+                            }
+                            n = 32
+                        }
+                        if n > 0 {
+                            let wrote = audio.device_write(dev: dev, pcm_addr: chunk, frames: n, req: req)
+                            if wrote > 0 { fed = fed + wrote }
+                        }
+                    }
+                    let consumed = audio.device_played(dev)
+                    position = clamp(base + consumed * rate, total)
+                    let reached_end = base + fed * rate >= total || (r64(track.window + WIN_EOF) != 0 && base + fed * rate >= r64(track.window + WIN_END) * 100)
+                    if reached_end && (consumed >= fed || (capacity > 0 && free >= capacity && at >= total)) {
+                        audio.device_stop(dev)
+                        audio.device_reset(dev)
+                        if r64(snap + offsetof(State, repeat_on)) != 0 && seek_pcm(track: track, frame: 0) == 0 && audio.device_start(dev) == 0 {
+                            base = 0
+                            fed = 0
+                            position = 0
+                        } else {
+                            base = total
+                            fed = 0
+                            position = total
+                            playing = 0
+                            current_status = "播放结束，可重新播放"
+                             report(mail: mail, job: open_seen, mode: 2, playing: 0, kind: track.kind, pos: track.frames * 1000 / track.hz, dur: track.frames * 1000 / track.hz, pct: 100, status: current_status)
+                        }
+                    }
+                } else {
+                    if seek_request == seek_seen && wanted == 0 { current_status = "已暂停，可拖动进度" }
+                }
+                if audio.device_status(dev) != 0 {
+                    close_track(item: media_item, mail: mail)
+                    media_item = invalid_track()
+                    playing = 0
+                     report(mail: mail, job: open_seen, mode: 1, playing: 0, kind: 0, pos: 0, dur: 0, pct: 0, status: "Audio device disconnected")
+                    continue
+                }
+                let now = time.now_us()
+                if now - publish >= 50000 {
+                    publish = now
+                     report(mail: mail, job: open_seen, mode: 0, playing: playing, kind: track.kind, pos: position * 10 / track.hz, dur: track.frames * 1000 / track.hz, pct: position * 100 / total, status: current_status)
+                }
+            }
+        }
+        time.sleep(ms: 8)
+    }
+    close_track(item: media_item, mail: mail)
+    mem.free(addr: snap, size: sizeof(State))
+    mem.free(addr: info, size: 96)
+    mem.free(addr: req, size: 24)
+    mem.free(addr: picker, size: 4096)
+    mem.free(addr: chunk, size: CHUNK_BYTES)
+    return 0
+}
+
+fn sibling(exe: string) -> string {
+    var i = text.len(exe) - 1
+    while i >= 0 {
+        let ch = text.byte(exe, i)
+        if ch == 47 || ch == 92 { return text.concat(text.substr(exe, 0, i + 1), "audio_sample.mp3") }
+        i = i - 1
+    }
+    return "audio_sample.mp3"
+}
+
+fn main() -> i64 {
+    var initial = ""
+    var demo = 0
+    match sys.argv(1) {
+        ok(path) => { initial = path }
+        err(_) => {
+            match sys.argv(0) {
+                ok(exe) => {
+                    let sample = sibling(exe)
+                    match fs.size(sample) {
+                        ok(n) => { if n > 44 { initial = sample demo = 1 } }
+                        err(_) => {}
+                    }
+                }
+                err(_) => {}
+            }
+        }
+    }
+    let quit = mem.alloc(size: M_BYTES, flags: 3)
+    if quit == 0 { return 1 }
+    sync.atomic_store(addr: quit + M_RUN, value: 1)
+    put64(quit + M_VOLUME, 70)
+    put64(quit + M_RATE, 100)
+    let decoder_thread = thread.spawn(playback, quit)
+    if decoder_thread == 0 { mem.free(addr: quit, size: M_BYTES) return 2 }
+    let job = spawn control(initial: initial, demo: demo, mail: quit)
+    ui.app(title: "TZ Music Player", width: 620, height: 430, resizable: true,
+        initial_state: State { playing: 0, position: 0, duration: 0, percent: 0, seek_id: 0, seek_ms: 0, open_id: 0,
+            volume: 70, muted: 0, rate: 100, repeat_on: 0, track_name: "Music player", subtitle: "TZ STUDIO / AUDIO",
+            status: "Open a local WAV/MP3 or paste an HTTPS link", link: "", submitted_link: "", link_id: 0 },
+        update: update, view: view)
+    sync.atomic_store(addr: quit + M_RUN, value: 0)
+    join(job)
+    thread.join_handle(handle: decoder_thread)
+    reap_bridges(quit)
+    video.source_bridge_close(box: r64(quit + M_BRIDGE), worker: r64(quit + M_READER))
+    mem.free(addr: quit, size: M_BYTES)
+    return 0
+}

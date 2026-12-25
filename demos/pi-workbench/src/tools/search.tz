@@ -1,0 +1,183 @@
+// tools_search.tz — in-process `search` tool: bounded directory walk.
+import std.fs
+import std.text
+
+const MAX_FILES = 2000
+const MAX_DIRS = 256
+const MAX_HITS = 100
+const MAX_DEPTH = 6
+const MAX_FILE_BYTES = 1048576
+
+fn cat(a: string, b: string) -> string {
+    return text.concat(a: a, b: b)
+}
+
+fn basename(path: string) -> string {
+    var i = text.len(path) - 1
+    loop {
+        if i < 0 { break }
+        let c = text.byte(path, i)
+        if c == 47 { return text.substr(path, i + 1, text.len(path)) }
+        if c == 92 { return text.substr(path, i + 1, text.len(path)) }
+        i = i - 1
+    }
+    return path
+}
+
+// glob_ok matches '*' and '?' against a file name.
+fn glob_ok(name: string, pat: string) -> i64 {
+    var ti = 0
+    var pi = 0
+    var star = 0 - 1
+    var mark = 0
+    let tn = text.len(name)
+    let pn = text.len(pat)
+    loop {
+        if ti < tn && pi < pn {
+            let pc = text.byte(pat, pi)
+            if pc == 42 {
+                star = pi
+                mark = ti
+                pi = pi + 1
+                continue
+            }
+            if pc == 63 || pc == text.byte(name, ti) {
+                pi = pi + 1
+                ti = ti + 1
+                continue
+            }
+        }
+        if pi < pn && text.byte(pat, pi) == 42 {
+            pi = pi + 1
+            continue
+        }
+        if ti == tn && pi == pn { return 1 }
+        if star >= 0 && mark < tn {
+            pi = star + 1
+            mark = mark + 1
+            ti = mark
+            continue
+        }
+        break
+    }
+    while pi < pn && text.byte(pat, pi) == 42 {
+        pi = pi + 1
+    }
+    if ti == tn && pi == pn { return 1 }
+    return 0
+}
+
+fn load(path: string) -> string {
+    let r = fs.read_bytes(path: path)
+    match r {
+        ok(t) => { return t }
+        err(e) => { return "" }
+    }
+    return ""
+}
+
+pub fn run(pattern: string, root: string, mode: string) -> string {
+    if mode != "ls" && text.len(pattern) == 0 { return "ERROR BAD_INPUT: pattern required" }
+    var dir = root
+    if text.len(dir) == 0 { dir = "." }
+    if fs.exists(path: dir) == false { return cat("ERROR NOT_FOUND: ", dir) }
+    let top = fs.list_dir(path: dir)
+    if list.len(top) == 0 {
+        match fs.size(path: dir) {
+            ok(v) => { return "ERROR NOT_A_DIR: ${dir}" }
+            err(e) => { return "[No directory entries: empty or unreadable] ${dir}" }
+        }
+    }
+    if mode == "ls" {
+        let output = list<string>()
+        var index = 0
+        var shown = 0
+        while index < list.len(top) && shown < MAX_HITS {
+            let name = list.get_or_zero(top, index)
+            index = index + 1
+            if name == "." || name == ".." { continue }
+            list.push(output, name)
+            shown = shown + 1
+        }
+        if index < list.len(top) { list.push(output, "[Directory listing limited to 100 entries]") }
+        if shown == 0 { return "[Empty directory] ${dir}" }
+        return text.join(output, "\n")
+    }
+    let name_mode = mode == "name"
+    let hits = list<string>()
+    let pending_path = list<string>()
+    let pending_depth = list<i64>()
+    list.push(pending_path, dir)
+    list.push(pending_depth, 0)
+    var head = 0
+    var files = 0
+    var hit_count = 0
+    var limited = false
+    loop {
+        if head >= list.len(pending_path) { break }
+        if hit_count >= MAX_HITS { break }
+        if files >= MAX_FILES { break }
+        let cur = list.get_or_zero(pending_path, head)
+        let depth = list.get_or_zero(pending_depth, head)
+        head = head + 1
+        var entries = top
+        if head > 1 { entries = fs.list_dir(path: cur) }
+        let n = list.len(entries)
+        var i = 0
+        loop {
+            if i >= n { break }
+            if hit_count >= MAX_HITS || files >= MAX_FILES { limited = true break }
+            let name = list.get_or_zero(entries, i)
+            i = i + 1
+            if name == "." { continue }
+            if name == ".." { continue }
+            if name == ".git" { continue }
+            if name == "node_modules" { continue }
+            let child = fs.path_join(base: cur, name: name)
+            if text.len(child) >= 1000 { limited = true continue }
+            let sub = fs.list_dir(path: child)
+            if list.len(sub) > 0 {
+                if depth < MAX_DEPTH && list.len(pending_path) < MAX_DIRS {
+                    list.push(pending_path, child)
+                    list.push(pending_depth, depth + 1)
+                } else { limited = true }
+                continue
+            }
+            files = files + 1
+            if name_mode {
+                if glob_ok(name: name, pat: pattern) == 1 {
+                    list.push(hits, child)
+                    hit_count = hit_count + 1
+                }
+            } else {
+                match fs.size(path: child) {
+                    ok(sz) => {
+                        if sz <= MAX_FILE_BYTES {
+                            let content = load(path: child)
+                            if text.len(content) > 0 {
+                                let lines = text.split_lines(content)
+                                let ln = list.len(lines)
+                                var li = 0
+                                loop {
+                                    if li >= ln { break }
+                                    if hit_count >= MAX_HITS { break }
+                                    let ltext = list.get_or_zero(lines, li)
+                                    if text.contains(s: ltext, needle: pattern) {
+                                        let hit = cat(cat(cat(child, cat(":", text.from_i64(v: li + 1))), ": "), text.trim(s: ltext))
+                                        list.push(hits, hit)
+                                        hit_count = hit_count + 1
+                                    }
+                                    li = li + 1
+                                }
+                            }
+                        }
+                    }
+                    err(e) => {}
+                }
+            }
+        }
+    }
+    if limited || head < list.len(pending_path) { list.push(hits, "[Search limited; narrow the directory or pattern]") }
+    list.push(hits, cat(cat("[Search: ", text.from_i64(v: hit_count)), cat(" hits, ", cat(text.from_i64(v: files), " files)]"))))
+    return text.join(hits, "\n")
+}

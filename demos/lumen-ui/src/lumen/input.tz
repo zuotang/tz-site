@@ -1,0 +1,86 @@
+// LUMEN inputs: glass field shells around plain transparent ui.input.
+import std.ui
+import std.text
+import lumen.tokens as tokens
+import lumen.button as button
+
+// A glass field with an inner plain input. `show_error` paints an accent rim.
+pub pure fn field(tint: i64, label: string, value: string, placeholder: string,
+        show_error: bool, changed: Event, submit: Event) -> View {
+    return ui.column(width: Size.fill, gap: 5.0, children: [
+        ui.text(value: label, width: Size.fill, height: Size.fixed(16.0),
+            style: TextStyle { size: 10.5, weight: FontWeight.semibold,
+                color: ui.rgb(r: 146, g: 157, b: 176) }),
+        ui.stack(width: Size.fill, height: Size.fixed(50.0), children: [
+            ui.box(width: Size.fill, height: Size.fill, radius: 16.0, border_width: 1.0,
+                border: ui.rgb(r: 60, g: 68, b: 86),
+                backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+                child: ui.text(value: "")),
+            ui.if(condition: show_error, child: ui.box(width: Size.fill, height: Size.fill, radius: 16.0,
+                border_width: 1.5, border: ui.rgb(r: 248, g: 113, b: 113), child: ui.text(value: ""))),
+            ui.input(value: value, event: changed, submit: submit, placeholder: placeholder,
+                plain: true, max_len: 200, width: Size.fill, height: Size.fixed(50.0),
+                padding: ui.insets_lr(16.0, 16.0),
+                caret_color: ui.rgb(r: 131, g: 169, b: 255),
+                placeholder_color: ui.rgb(r: 146, g: 157, b: 176),
+                style: TextStyle { size: 14.0, weight: FontWeight.normal, color: ui.rgb(r: 255, g: 255, b: 255) })
+        ])
+    ])
+}
+
+pub pure fn textarea(tint: i64, label: string, value: string, placeholder: string, changed: Event) -> View {
+    return ui.column(width: Size.fill, gap: 5.0, children: [
+        ui.text(value: label, width: Size.fill, height: Size.fixed(16.0),
+            style: TextStyle { size: 10.5, weight: FontWeight.semibold,
+                color: ui.rgb(r: 146, g: 157, b: 176) }),
+        ui.stack(width: Size.fill, height: Size.fixed(88.0), children: [
+            ui.box(width: Size.fill, height: Size.fill, radius: 16.0, border_width: 0.0,
+                backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+                child: ui.text(value: "")),
+            ui.textarea(value: value, event: changed, placeholder: placeholder,
+                width: Size.fill, height: Size.fixed(88.0), padding: ui.insets_all(14.0),
+                background: ui.rgb(r: 28, g: 33, b: 45), border_width: 1.0,
+                border: ui.rgb(r: 60, g: 68, b: 86), radius: 16.0,
+                hover_border: ui.rgb(r: 90, g: 100, b: 124),
+                focus_border: ui.rgb(r: 131, g: 169, b: 255),
+                caret_color: ui.rgb(r: 131, g: 169, b: 255),
+                placeholder_color: ui.rgb(r: 146, g: 157, b: 176),
+                style: TextStyle { size: 14.0, weight: FontWeight.normal, color: ui.rgb(r: 255, g: 255, b: 255) })
+        ])
+    ])
+}
+
+pub pure fn select(tint: i64, label: string, action: Event) -> View {
+    return ui.stack(width: Size.fill, height: Size.fixed(50.0), children: [
+        ui.box(width: Size.fill, height: Size.fill, radius: 16.0, border_width: 0.0,
+            backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+            child: ui.text(value: "")),
+        ui.button(hover_highlight: true, text: "", semantic_label: label, event: action, width: Size.fill, height: Size.fill,
+            border_width: 0.0, radius: 16.0, bare: true),
+        ui.row(width: Size.fill, height: Size.fill, align: Align.center, justify: Justify.space_between,
+            padding: ui.insets_lr(16.0, 16.0), children: [
+            ui.text(value: label, width: Size.fill, height: Size.fixed(22.0),
+                style: TextStyle { size: 14.0, color: ui.rgb(r: 255, g: 255, b: 255) }),
+            ui.text(value: "▾", width: Size.auto, height: Size.fixed(20.0),
+                style: TextStyle { size: 12.0, color: ui.rgb(r: 146, g: 157, b: 176) })
+        ])
+    ])
+}
+
+pub pure fn search(tint: i64, value: string, placeholder: string, changed: Event, submit: Event, clear: Event) -> View {
+    return ui.stack(width: Size.fill, height: Size.fixed(42.0), children: [
+        ui.box(width: Size.fill, height: Size.fill, radius: 21.0, border_width: 0.0,
+            backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+            child: ui.text(value: "")),
+        ui.row(width: Size.fill, height: Size.fill, align: Align.center, padding: ui.insets_lr(16.0, 12.0), gap: 9.0, children: [
+            ui.text(value: "⌕", width: Size.auto, height: Size.fixed(20.0), align: Align.center,
+                style: TextStyle { size: 15.0, color: ui.rgb(r: 146, g: 157, b: 176) }),
+            ui.box(width: Size.fill, height: Size.fill, border_width: 0.0, child:
+                ui.input(value: value, event: changed, submit: submit, placeholder: placeholder,
+                    plain: true, max_len: 120, width: Size.fill, height: Size.fixed(42.0),
+                    caret_color: ui.rgb(r: 131, g: 169, b: 255),
+                    placeholder_color: ui.rgb(r: 146, g: 157, b: 176),
+                    style: TextStyle { size: 13.5, color: ui.rgb(r: 255, g: 255, b: 255) }))
+        ])
+    ])
+}

@@ -1,0 +1,77 @@
+// AURA misc: keyboard key cap, color swatch card, accordion and breakpoint row.
+import std.ui
+import std.text
+import aura.tokens as tokens
+
+pub pure fn kbd(label: string) -> View {
+    return ui.box(width: Size.auto, height: Size.fixed(28.0), radius: 7.0, border_width: 1.0, border_edges: BorderEdges { bottom: true, top: true, left: true, right: true },
+        background: ui.rgb(r: 250, g: 251, b: 253, dark: ui.rgb(r: 13, g: 20, b: 32)),
+        border: ui.rgb(r: 210, g: 218, b: 232, dark: ui.rgb(r: 46, g: 61, b: 87)),
+        padding: ui.insets_lr(9.0, 9.0),
+        child: ui.row(width: Size.auto, height: Size.fill, align: Align.center, children: [
+            ui.text(value: label, width: Size.auto, height: Size.fill, align: Align.center,
+                style: TextStyle { size: 11.0, weight: FontWeight.medium,
+                    color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) })
+        ]))
+}
+
+// Color is passed from the caller's View so ui.rgb is evaluated in UI context.
+pub pure fn swatch_card(label: string, color: Color) -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(82.0), radius: tokens.R_M, border_width: 1.0, overflow: "hidden",
+        background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+        border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+        child: ui.column(width: Size.fill, gap: 0.0, children: [
+            ui.box(width: Size.fill, height: Size.fixed(52.0), border_width: 0.0, background: color,
+                child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(28.0), border_width: 0.0,
+                padding: ui.insets_lr(11.0, 11.0),
+                child: ui.row(width: Size.fill, height: Size.fill, align: Align.start, children: [
+                    ui.text(value: label, width: Size.fill, height: Size.fill, align: Align.start,
+                        style: TextStyle { size: 10.5,
+                            color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) })
+                ]))
+        ]))
+}
+
+pub pure fn accordion(title: string, expanded: bool, toggle: Event, children: List<View>) -> View {
+    return ui.box(width: Size.fill, radius: tokens.R_M, border_width: 1.0, overflow: "hidden",
+        background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)), border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)), child: ui.column(width: Size.fill, gap: 0.0, children: [
+            ui.stack(width: Size.fill, height: Size.fixed(50.0), children: [
+                ui.button(text: "", semantic_label: title, event: toggle, width: Size.fill, height: Size.fill,
+                    border_width: 0.0, radius: 0.0, background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)), hover_background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69))),
+                ui.row(width: Size.fill, height: Size.fill, gap: 12.0, align: Align.center,
+                    padding: ui.insets_lr(17.0, 17.0), children: [
+                    ui.text(value: title, width: Size.fill, height: Size.fill, align: Align.start,
+                        style: TextStyle { size: 14.0, weight: FontWeight.semibold, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) }),
+                    ui.if(condition: expanded, child: ui.text(value: "−", width: Size.auto, height: Size.fill, align: Align.center,
+                        style: TextStyle { size: 18.0, color: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)) })),
+                    ui.if(condition: expanded == false, child: ui.text(value: "+", width: Size.auto, height: Size.fill, align: Align.center,
+                        style: TextStyle { size: 18.0, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) }))
+                ])
+            ]),
+            ui.if(condition: expanded, child: ui.column(width: Size.fill, gap: 0.0, children: [
+                ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, background: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)), child: ui.text(value: "")),
+                ui.column(width: Size.fill, gap: 8.0, padding: ui.insets_all(16.0), children: children)
+            ]))
+        ]))
+}
+
+pub pure fn breakpoint_row(label: string, detail: string) -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(46.0), radius: tokens.R_M, border_width: 1.0,
+        background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+        border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+        padding: ui.insets_lr(14.0, 14.0),
+        child: ui.row(width: Size.fill, height: Size.fill, gap: 10.0, align: Align.center, justify: Justify.space_between, children: [
+            ui.text(value: label, width: Size.auto, height: Size.fill, align: Align.center,
+                style: TextStyle { size: 13.5, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) }),
+            ui.box(width: Size.auto, height: Size.fixed(24.0), radius: 12.0, border_width: 1.0,
+                background: ui.rgb(r: 244, g: 246, b: 250, dark: ui.rgb(r: 13, g: 20, b: 32)),
+                border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+                padding: ui.insets_lr(11.0, 11.0),
+                child: ui.row(width: Size.auto, height: Size.fill, align: Align.center, children: [
+                    ui.text(value: detail, width: Size.auto, height: Size.fill, align: Align.center,
+                        style: TextStyle { size: 11.0, weight: FontWeight.semibold,
+                            color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) })
+                ]))
+        ]))
+}

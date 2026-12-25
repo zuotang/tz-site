@@ -1,0 +1,111 @@
+// config.tz — key=value config reader for the TZ coding-agent CLI.
+//
+// The config file is plain text, one `key=value` per line; unknown keys are
+// ignored by readers. Path: argv[1] when present, otherwise "cfg.txt" in the
+// current directory (the caller controls the working directory).
+import std.fs
+import std.sys
+import std.text
+
+pub fn load_file(path: string) -> string {
+    if text.len(path) == 0 { return "" }
+    let raw = fs.read_bytes(path: path)
+    match raw {
+        ok(t) => { return t }
+        err(e) => { return "" }
+    }
+}
+
+// raw loads cfg.txt from the current directory (the UI path; the console CLI
+// reads the argv-selected config file itself).
+pub fn path() -> string {
+    match sys.argv(1) {
+        ok(value) => { return value }
+        err(e) => {}
+    }
+    match sys.argv(0) {
+        ok(exe) => { return resolve_in(base_dir: dir_of(exe), path: "cfg.txt") }
+        err(e) => {}
+    }
+    return "cfg.txt"
+}
+
+pub fn raw() -> string {
+    return load_file(path: path())
+}
+
+// get returns the value of `key` (including the trailing '='), trimmed of
+// a trailing CR/LF, or "" when the key is absent.
+pub fn get(raw: string, key: string) -> string {
+    let n = text.len(raw)
+    let kn = text.len(key)
+    if kn == 0 { return "" }
+    var i = 0
+    loop {
+        if i + kn > n { break }
+        if text.substr(raw, i, i + kn) == key {
+            var j = i + kn
+            loop {
+                if j >= n { break }
+                let c = text.byte(raw, j)
+                if c == 10 || c == 13 { break }
+                j = j + 1
+            }
+            return text.substr(raw, i + kn, j)
+        }
+        // Keys are recognized only at the start of a line, never inside a
+        // value, comment, or longer key such as backup_api_key=.
+        loop {
+            if i >= n { break }
+            let c = text.byte(raw, i)
+            i = i + 1
+            if c == 10 { break }
+        }
+    }
+    return ""
+}
+
+pub fn get_i64(raw: string, key: string, fallback: i64) -> i64 {
+    let v = get(raw: raw, key: key)
+    if text.len(v) == 0 { return fallback }
+    match text.parse_i64(s: v) {
+        ok(n) => { return n }
+        err(e) => { return fallback }
+    }
+}
+
+// get_bool reads "1" or "true" as 1; anything else is 0.
+pub fn get_bool(raw: string, key: string) -> i64 {
+    let v = get(raw: raw, key: key)
+    if v == "1" { return 1 }
+    if v == "true" { return 1 }
+    return 0
+}
+
+// dir_of returns the directory prefix including the trailing separator of a
+// path, or "" when the path has no separator.
+pub fn dir_of(path: string) -> string {
+    let n = text.len(path)
+    var i = n - 1
+    loop {
+        if i < 0 { break }
+        let c = text.byte(path, i)
+        if c == 47 { return text.substr(path, 0, i + 1) }
+        if c == 92 { return text.substr(path, 0, i + 1) }
+        i = i - 1
+    }
+    return ""
+}
+
+// resolve returns path when it already exists; otherwise it tries the same
+// relative path next to the config file, so a config can reference its own
+// directory no matter which working directory launches the CLI.
+pub fn resolve_in(base_dir: string, path: string) -> string {
+    if text.len(path) == 0 { return path }
+    if fs.exists(path: path) { return path }
+    if text.len(base_dir) == 0 { return path }
+    let d = base_dir
+    let cand = text.concat(a: d, b: path)
+    if fs.exists(path: cand) { return cand }
+    return path
+}

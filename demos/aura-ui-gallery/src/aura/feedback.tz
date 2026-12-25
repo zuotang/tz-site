@@ -1,0 +1,226 @@
+// AURA feedback: alerts, toast, tooltip, modal dialog, bottom sheet and
+// action sheet. Sheets/sheets are state-controlled; drag-to-dismiss gestures
+// and CSS keyframe animations are not available as TZ UI events.
+import std.ui
+import std.text
+import aura.tokens as tokens
+import aura.data as data
+import aura.button as button
+
+pub pure fn alert(title: string, detail: string, tone: i64) -> View {
+    return ui.box(width: Size.fill, radius: tokens.R_M, border_width: 1.0,
+        background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+        border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+        padding: ui.insets_all(15.0), overflow: "hidden",
+        shadow_color: ui.rgb(r: 15, g: 30, b: 60), shadow_opacity: 0.05, shadow_blur: 8.0, shadow_offset_y: 2.0,
+        child: ui.row(width: Size.fill, gap: 12.0, align: Align.start, children: [
+            ui.stack(width: Size.fixed(3.0), height: Size.fixed(42.0), children: [
+                ui.if(condition: tone <= 0 || tone > 3, child: ui.box(width: Size.fill, height: Size.fill, radius: 2.0,
+                    border_width: 0.0, background: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)), child: ui.text(value: ""))),
+                ui.if(condition: tone == 1, child: ui.box(width: Size.fill, height: Size.fill, radius: 2.0,
+                    border_width: 0.0, background: ui.rgb(r: 16, g: 185, b: 129, dark: ui.rgb(r: 52, g: 211, b: 153)), child: ui.text(value: ""))),
+                ui.if(condition: tone == 2, child: ui.box(width: Size.fill, height: Size.fill, radius: 2.0,
+                    border_width: 0.0, background: ui.rgb(r: 245, g: 158, b: 11, dark: ui.rgb(r: 251, g: 191, b: 36)), child: ui.text(value: ""))),
+                ui.if(condition: tone == 3, child: ui.box(width: Size.fill, height: Size.fill, radius: 2.0,
+                    border_width: 0.0, background: ui.rgb(r: 239, g: 68, b: 68, dark: ui.rgb(r: 248, g: 113, b: 113)), child: ui.text(value: "")))
+            ]),
+            ui.column(width: Size.fill, gap: 3.0, children: [
+                ui.text(value: title, width: Size.fill, height: Size.fixed(22.0),
+                    style: TextStyle { size: 14.0, weight: FontWeight.semibold, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) }),
+                ui.text(value: detail, width: Size.fill, height: Size.auto,
+                    style: TextStyle { size: 13.0, color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) })
+            ])
+        ]))
+}
+
+pub pure fn toast(title: string, detail: string, tone: i64) -> View {
+    return ui.box(width: Size.fixed(320.0), height: Size.auto, radius: 16.0, border_width: 0.0,
+        background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)),
+        padding: ui.insets_lr(16.0, 16.0), margin: ui.insets_all(0.0),
+        shadow_color: ui.rgb(r: 5, g: 10, b: 20), shadow_opacity: 0.25, shadow_blur: 20.0, shadow_offset_y: 6.0,
+        child: ui.row(width: Size.fill, gap: 12.0, align: Align.center, padding: ui.insets_all(12.0), children: [
+            ui.box(width: Size.fixed(32.0), height: Size.fixed(32.0), radius: 10.0, border_width: 0.0,
+                background: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)),
+                child: ui.stack(width: Size.fill, height: Size.fill, align: Align.center, children: [
+                    ui.text(value: "◈", style: TextStyle { size: 14.0, color: ui.rgb(r: 255, g: 255, b: 255) })
+                ])),
+            ui.column(width: Size.fill, gap: 2.0, children: [
+                ui.text(value: title, width: Size.fill, height: Size.fixed(19.0),
+                    style: TextStyle { size: 13.0, weight: FontWeight.semibold, color: ui.rgb(r: 244, g: 246, b: 250, dark: ui.rgb(r: 7, g: 11, b: 20)) }),
+                ui.text(value: detail, width: Size.fill, height: Size.fixed(16.0),
+                    style: TextStyle { size: 11.5, color: ui.rgb(r: 244, g: 246, b: 250, dark: ui.rgb(r: 7, g: 11, b: 20)) })
+            ])
+        ]))
+}
+
+pub pure fn tooltip(id: string, label: string) -> View {
+    return ui.box(hover_for: id, width: Size.auto, height: Size.fixed(28.0), radius: 8.0, border_width: 0.0,
+        background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)),
+        padding: ui.insets_lr(11.0, 11.0),
+        shadow_color: ui.rgb(r: 5, g: 10, b: 20), shadow_opacity: 0.25, shadow_blur: 10.0, shadow_offset_y: 3.0,
+        child: ui.row(width: Size.auto, height: Size.fill, align: Align.center, children: [
+            ui.text(value: label, width: Size.auto, height: Size.fill, align: Align.center,
+                style: TextStyle { size: 11.0, weight: FontWeight.medium,
+                    color: ui.rgb(r: 244, g: 246, b: 250, dark: ui.rgb(r: 7, g: 11, b: 20)) })
+        ]))
+}
+
+// A small button with a tooltip anchored above it. The caller owns the hover id
+// so several tooltip_button instances never collide.
+pub pure fn tooltip_button(label: string, tip: string, id: string, action: Event) -> View {
+    return ui.stack(width: Size.auto, height: Size.fixed(70.0), align: Align.center, children: [
+        ui.column(width: Size.auto, height: Size.fill, justify: Justify.end, children: [
+            button.hint_sm_hover(label: label, hover_id: id, action: action)
+        ]),
+        ui.column(width: Size.auto, height: Size.fill, justify: Justify.start, children: [
+            tooltip(id: id, label: tip)
+        ])
+    ])
+}
+
+pure fn modal_card(open: bool, opacity: i64, offset_y: i64, title: string, detail: string,
+        accept_label: string, accept: Event, cancel: Event, width: Size) -> View {
+    return ui.box(width: width, radius: tokens.R_L, border_width: 1.0,
+        background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+        border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+        padding: ui.insets_all(28.0),
+        opacity: opacity, translate_y: offset_y, transition_ms: 240, transition_easing: "out",
+        shadow_color: ui.rgb(r: 5, g: 10, b: 20), shadow_opacity: 0.35, shadow_blur: 48.0, shadow_offset_y: 18.0,
+        child: ui.column(width: Size.fill, gap: 12.0, children: [
+            ui.text(value: title, width: Size.fill, height: Size.fixed(28.0),
+                style: TextStyle { size: 19.0, weight: FontWeight.semibold, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) }),
+            ui.text(value: detail, width: Size.fill, height: Size.auto,
+                style: TextStyle { size: 14.0, color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) }),
+            ui.if(condition: open, child: ui.row(width: Size.fill, gap: 10.0, justify: Justify.end, align: Align.center, children: [
+                button.ghost(label: "取消", action: cancel),
+                button.primary(label: accept_label, action: accept)
+            ]))
+        ]))
+}
+
+pub pure fn cancel_button(label: string, action: Event) -> View {
+    return button.cancel_block(label: label, action: action)
+}
+
+pure fn backdrop_box(open: bool, opacity: i64, blur: f64) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        ui.box(width: Size.fill, height: Size.fill, border_width: 0.0,
+            background: ui.rgba(r: 5, g: 10, b: 20, a: 107),
+            opacity: opacity, transition_ms: 220, transition_easing: "out",
+            child: ui.text(value: "")),
+        ui.if(condition: open, child: ui.box(width: Size.fill, height: Size.fill, border_width: 0.0,
+            backdrop_blur: blur, background: ui.rgba(r: 5, g: 10, b: 20, a: 1),
+            child: ui.text(value: "")))
+    ])
+}
+
+// Always mounted so opacity/scale transitions can run both ways. Clickable
+// children are gated by open, so a closed/invisible layer never blocks hits.
+pub pure fn modal(open: bool, backdrop: i64, opacity: i64, offset_y: i64,
+        title: string, detail: string, accept_label: string, accept: Event, cancel: Event, close: Event) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        backdrop_box(open: open, opacity: backdrop, blur: 7.0),
+        ui.if(condition: open, child: ui.button(text: "", semantic_label: "关闭对话框", event: close,
+            width: Size.fill, height: Size.fill, opacity: 0, border_width: 0.0)),
+        ui.column(width: Size.fill, height: Size.fill, align: Align.center, justify: Justify.center,
+            padding: ui.insets_lr(24.0, 24.0), children: [
+                modal_card(open: open, opacity: opacity, offset_y: offset_y,
+                    title: title, detail: detail, accept_label: accept_label, accept: accept, cancel: cancel,
+                    width: Size.fixed(440.0))
+            ])
+    ])
+}
+
+pub pure fn action_item(icon: string, title: string, detail: string, action: Event) -> View {
+    return ui.stack(width: Size.fill, height: Size.fixed(58.0), children: [
+        ui.button(text: "", semantic_label: title, event: action, width: Size.fill, height: Size.fill,
+            border_width: 0.0, radius: tokens.R_M,
+            styles: Styles {
+                base: Deco { background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)), radius: tokens.R_M },
+                hover: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)) },
+                pressed: Deco { background: ui.rgb(r: 221, g: 234, b: 254, dark: ui.rgb(r: 34, g: 54, b: 89)) },
+                focus: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)) },
+                transition: Transition { ms: 150, easing: "ease_out" }
+            }),
+        ui.row(width: Size.fill, height: Size.fill, gap: 14.0, align: Align.center, padding: ui.insets_lr(8.0, 8.0), children: [
+            data.icon_box(symbol: icon, tone: 0),
+            ui.column(width: Size.fill, gap: 2.0, children: [
+                ui.text(value: title, width: Size.fill, height: Size.fixed(21.0),
+                    style: TextStyle { size: 15.0, weight: FontWeight.medium, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) }),
+                ui.text(value: detail, width: Size.fill, height: Size.fixed(17.0), hide_empty: detail,
+                    style: TextStyle { size: 12.0, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+            ])
+        ])
+    ])
+}
+
+pure fn grabber() -> View {
+    return ui.row(width: Size.fill, height: Size.fixed(5.0), justify: Justify.center, children: [
+        ui.box(width: Size.fixed(38.0), height: Size.fixed(5.0), radius: 3.0, border_width: 0.0,
+            background: ui.rgb(r: 210, g: 218, b: 232, dark: ui.rgb(r: 46, g: 61, b: 87)),
+            child: ui.text(value: ""))
+    ])
+}
+
+pub pure fn action_sheet(open: bool, compact: bool, backdrop: i64, opacity: i64, offset_y: i64,
+        close: Event, entries: List<View>) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        backdrop_box(open: open, opacity: backdrop, blur: 7.0),
+        ui.if(condition: open, child: ui.button(text: "", semantic_label: "关闭操作表", event: close,
+            width: Size.fill, height: Size.fill, opacity: 0, border_width: 0.0)),
+        ui.box(width: Size.fill, height: Size.fill, border_width: 0.0,
+            opacity: opacity, translate_y: offset_y, transition_ms: 300, transition_easing: "out",
+            child: ui.stack(width: Size.fill, height: Size.fill, children: [
+                ui.if(condition: compact, child: ui.column(width: Size.fill, height: Size.fill, justify: Justify.end, children: [
+                    ui.box(width: Size.fill, height: Size.auto, radius: 28.0, border_width: 1.0,
+                        background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+                        border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+                        padding: ui.insets_all(14.0),
+                        shadow_color: ui.rgb(r: 5, g: 10, b: 20), shadow_opacity: 0.35, shadow_blur: 40.0, shadow_offset_y: 12.0,
+                        child: ui.column(width: Size.fill, gap: 4.0, children: [
+                            grabber(),
+                            ui.if(condition: open, child: ui.column(width: Size.fill, gap: 2.0, children: entries)),
+                            ui.if(condition: open, child: cancel_button(label: "取消", action: close))
+                        ]))
+                ])),
+                ui.if(condition: compact == false, child: ui.column(width: Size.fill, height: Size.fill, align: Align.center,
+                    justify: Justify.center, children: [
+                        ui.box(width: Size.fixed(400.0), height: Size.auto, radius: tokens.R_L, border_width: 1.0,
+                            background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+                            border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+                            padding: ui.insets_all(10.0),
+                            shadow_color: ui.rgb(r: 5, g: 10, b: 20), shadow_opacity: 0.35, shadow_blur: 48.0, shadow_offset_y: 18.0,
+                            child: ui.column(width: Size.fill, gap: 2.0, children: [
+                                ui.if(condition: open, child: ui.column(width: Size.fill, gap: 2.0, children: entries)),
+                                ui.if(condition: open, child: cancel_button(label: "取消", action: close))
+                            ]))
+                    ]))
+            ]))
+    ])
+}
+
+pub pure fn sheet(open: bool, backdrop: i64, offset_y: i64, title: string, subtitle: string, close: Event,
+        children: List<View>) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        backdrop_box(open: open, opacity: backdrop, blur: 6.0),
+        ui.if(condition: open, child: ui.button(text: "", semantic_label: "关闭底部面板", event: close,
+            width: Size.fill, height: Size.fill, opacity: 0, border_width: 0.0)),
+        ui.column(width: Size.fill, height: Size.fill, justify: Justify.end, children: [
+            ui.box(width: Size.fill, height: Size.auto, radius: 28.0, border_width: 1.0,
+                background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+                border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+                padding: ui.insets_all(24.0),
+                translate_y: offset_y, transition_ms: 320, transition_easing: "out",
+                shadow_color: ui.rgb(r: 5, g: 10, b: 20), shadow_opacity: 0.35, shadow_blur: 48.0, shadow_offset_y: 18.0,
+                child: ui.column(width: Size.fill, gap: 10.0, children: [
+                    grabber(),
+                    ui.text(value: title, width: Size.fill, height: Size.fixed(24.0),
+                        style: TextStyle { size: 17.0, weight: FontWeight.semibold, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) }),
+                    ui.text(value: subtitle, width: Size.fill, height: Size.fixed(18.0), hide_empty: subtitle,
+                        style: TextStyle { size: 12.5, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) }),
+                    ui.if(condition: open, child: ui.column(width: Size.fill, gap: 2.0, children: children)),
+                    ui.if(condition: open, child: cancel_button(label: "取消", action: close))
+                ]))
+        ])
+    ])
+}

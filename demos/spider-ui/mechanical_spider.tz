@@ -1,0 +1,1256 @@
+// mechanical_spider.tz — importable TZ plugin that replicates the
+// Mechanical Walker web-crawler effect: eight three-segment equal-length IK
+// legs, alternating tripod gait, sticky text anchors, silk trail, click-to-
+// attract / follow steering, behavior state machine (idle/crawl/dash/pounce/
+// chase), theme colors, debug anchors/IK vectors and a glass HUD.
+//
+// The walker state is a plain List<f64> so it can live in any host State
+// without nested-struct constraints. Rendering uses the native primitive
+// command stream, so the spider overlays arbitrary host UI and scales with DPI.
+//
+// Integration summary (copy this file next to the host entry):
+//   import mechanical_spider as spider
+//   struct State { ..., spider: List<f64>, prims: List<i64>,
+//                  speed: i64, speed_x: i64, live: i64 }
+//   enum Event { ..., tick, pointer(i64), attract, wander, follow, silk,
+//                debug, speed(i64), theme(i64) }
+//   update: tick => step/render; pointer => on_move; attract => click;
+//           setters for mode/silk/debug/theme; speed => clamp/offset
+//   view: ui.stack(children: [content,
+//           spider.overlay(prims: state.prims, click: Event.attract, move: Event.pointer),
+//           spider.hud_layer(w: state.spider, speed: state.speed, speed_x: state.speed_x, ...)])
+//   ui.app(..., tick_ms: 16, tick_field: "live", on_tick: Event.tick)
+
+import std.ui
+import std.text
+import std.math
+import std.gfx2d
+
+const PI: f64 = 3.141592653589793
+const TWO_PI: f64 = 6.283185307179586
+const HALF_PI: f64 = 1.5707963267948966
+const MAX_SILK: i64 = 55
+const MAX_LEGS: i64 = 8
+const LEG_LEN: f64 = 54.0
+const HIP_OFFSET: f64 = 20.0
+const MAX_SPEED_LEVEL: i64 = 18
+
+// Walker List<f64> layout.
+const S_X: i64 = 0
+const S_Y: i64 = 1
+const S_VX: i64 = 2
+const S_VY: i64 = 3
+const S_ANGLE: i64 = 4
+const S_TARGET_X: i64 = 5
+const S_TARGET_Y: i64 = 6
+const S_WANDER_TIMER: i64 = 7
+const S_ACTIVE_GROUP: i64 = 8
+const S_SILK_TIMER: i64 = 9
+const S_BEHAVIOR: i64 = 10
+const S_BEHAVIOR_TIMER: i64 = 11
+const S_ACTION_TIME: i64 = 12
+const S_DASH_X: i64 = 13
+const S_DASH_Y: i64 = 14
+const S_BODY_OFF_Y: i64 = 15
+const S_BODY_SCALE: i64 = 16
+const S_SPEED: i64 = 17
+const S_SPEED_LEVEL: i64 = 18
+const S_MODE: i64 = 19
+const S_SILK_ON: i64 = 20
+const S_DEBUG_ON: i64 = 21
+const S_THEME: i64 = 22
+const S_POINTER_X: i64 = 23
+const S_POINTER_Y: i64 = 24
+const S_HAS_CLICK: i64 = 25
+const S_CLICK_X: i64 = 26
+const S_CLICK_Y: i64 = 27
+const S_WIDTH: i64 = 28
+const S_HEIGHT: i64 = 29
+const S_RNG: i64 = 30
+const S_SILK_COUNT: i64 = 31
+const S_ANCHOR_COUNT: i64 = 32
+const LEG_BASE: i64 = 33
+const LEG_STRIDE: i64 = 11
+const SILK_BASE: i64 = 121
+const SILK_STRIDE: i64 = 3
+const ANCHOR_BASE: i64 = 286
+
+// ---------------------------------------------------------------------------
+
+
+// ---------------------------------------------------------------------------
+// Local small structs (returned by value; never fields of State).
+
+struct Joint {
+    x: f64, y: f64
+}
+
+struct IK {
+    knee_x: f64, knee_y: f64,
+    ankle_x: f64, ankle_y: f64,
+    foot_x: f64, foot_y: f64
+}
+
+struct Pick {
+    x: f64, y: f64, timer: f64, rng: i64
+}
+
+// ---------------------------------------------------------------------------
+// Walker list access / copy helpers.
+
+pure fn gv(w: List<f64>, i: i64) -> f64 {
+    return list.get_or_zero(w, i)
+}
+
+pure fn gb(w: List<f64>, i: i64) -> bool {
+    return list.get_or_zero(w, i) != 0.0
+}
+
+pure fn copy_f64(w: List<f64>) -> List<f64> {
+    let out = list<f64>()
+    let n = list.len(w)
+    var i = 0
+    while i < n {
+        list.push(out, list.get_or_zero(w, i))
+        i = i + 1
+    }
+    return out
+}
+
+pure fn leg_base(i: i64) -> i64 {
+    return LEG_BASE + i * LEG_STRIDE
+}
+
+// Leg spec table: front L/R, mid-front L/R, mid-rear L/R, rear L/R.
+pure fn leg_hip_a(i: i64) -> f64 {
+    if i == 0 { return 0.0 - 0.68 }
+    if i == 1 { return 0.68 }
+    if i == 2 { return 0.0 - 1.16 }
+    if i == 3 { return 1.16 }
+    if i == 4 { return 0.0 - 1.72 }
+    if i == 5 { return 1.72 }
+    if i == 6 { return 0.0 - 2.30 }
+    return 2.30
+}
+
+pure fn leg_rest_a(i: i64) -> f64 {
+    if i == 0 { return 0.0 - 0.56 }
+    if i == 1 { return 0.56 }
+    if i == 2 { return 0.0 - 1.08 }
+    if i == 3 { return 1.08 }
+    if i == 4 { return 0.0 - 1.76 }
+    if i == 5 { return 1.76 }
+    if i == 6 { return 0.0 - 2.38 }
+    return 2.38
+}
+
+pure fn leg_rest_r(i: i64) -> f64 {
+    if i == 0 || i == 1 { return 138.0 }
+    if i == 2 || i == 3 { return 132.0 }
+    if i == 4 || i == 5 { return 130.0 }
+    return 142.0
+}
+
+pure fn leg_group(i: i64) -> i64 {
+    if i == 0 || i == 3 || i == 4 || i == 7 { return 0 }
+    return 1
+}
+
+pure fn leg_bend(i: i64) -> f64 {
+    if i == 0 || i == 2 || i == 4 || i == 6 { return 0.0 - 1.0 }
+    return 1.0
+}
+
+// ---------------------------------------------------------------------------
+// Primitive packing helpers.
+
+pure fn pack_anchor(x: i64, y: i64) -> i64 {
+    return (x & 4294967295) | ((y & 4294967295) << 32)
+}
+
+pub pure fn point(x: i64, y: i64) -> i64 {
+    return pack_anchor(x, y)
+}
+
+pure fn accent_rgb(theme: i64) -> i64 {
+    if theme == 1 { return 3462041 }   // #34d399
+    if theme == 2 { return 16498468 }  // #fbbf24
+    return 2282478                     // #22d3ee
+}
+
+pure fn ink_dark() -> i64 { return 988970 } // #0f172a
+
+// ---------------------------------------------------------------------------
+// RNG and anchors.
+
+pure fn rng_next(r: i64) -> i64 {
+    return (r * 1103515245 + 12345) & 2147483647
+}
+
+pure fn rng01(r: i64) -> f64 {
+    return f64((r >> 8) & 65535) / 65535.0
+}
+
+pub pure fn default_anchors(width: i64, height: i64) -> List<i64> {
+    let out = list<i64>()
+    let left = (width * 16) / 100
+    let right = width - (width * 16) / 100
+    let top = (height * 18) / 100
+    let bottom = height - (height * 24) / 100
+    if right - left < 60 || bottom - top < 60 { return out }
+    let cols = 10
+    let rows = 6
+    var r = 0
+    while r < rows {
+        let y = top + ((bottom - top) * r) / (rows - 1)
+        var c = 0
+        while c < cols {
+            let x = left + ((right - left) * c) / (cols - 1)
+            list.push(out, pack_anchor(x: x, y: y))
+            c = c + 1
+        }
+        r = r + 1
+    }
+    return out
+}
+
+// Host main() helper: add an approximate word-grid of anchors inside a text
+// block (call while building initial_state; impure list accumulation).
+pub fn add_text_block(out: List<i64>, left: i64, top: i64, right: i64, bottom: i64, step_x: i64, step_y: i64) {
+    if right <= left || bottom <= top || step_x < 16 || step_y < 12 { return }
+    var y = top + step_y / 2
+    while y < bottom {
+        var x = left + step_x / 2
+        while x < right {
+            list.push(out, pack_anchor(x: x, y: y))
+            x = x + step_x
+        }
+        y = y + step_y
+    }
+}
+
+pure fn anchor_count(w: List<f64>) -> i64 {
+    return i64(gv(w: w, i: S_ANCHOR_COUNT))
+}
+
+pure fn anchor_at_x(w: List<f64>, idx: i64) -> f64 {
+    return gv(w: w, i: ANCHOR_BASE + idx * 2)
+}
+
+pure fn anchor_at_y(w: List<f64>, idx: i64) -> f64 {
+    return gv(w: w, i: ANCHOR_BASE + idx * 2 + 1)
+}
+
+pure fn nearest_anchor(w: List<f64>, x: f64, y: f64, max_dist: f64) -> i64 {
+    let n = anchor_count(w: w)
+    var best = 0 - 1
+    var best_d2 = max_dist * max_dist
+    var i = 0
+    while i < n {
+        let dx = anchor_at_x(w: w, idx: i) - x
+        let dy = anchor_at_y(w: w, idx: i) - y
+        let d2 = dx * dx + dy * dy
+        if d2 < best_d2 {
+            best_d2 = d2
+            best = i
+        }
+        i = i + 1
+    }
+    return best
+}
+
+// ---------------------------------------------------------------------------
+// IK solvers.
+
+pure fn solve_two_bone(x0: f64, y0: f64, tx: f64, ty: f64, l1: f64, l2: f64, bend: f64) -> Joint {
+    let dx = tx - x0
+    let dy = ty - y0
+    var d = math.hypot(dx: dx, dy: dy)
+    if d < 0.001 { d = 0.001 }
+    let max_r = math.fmax(0.001, l1 + l2 - 0.001)
+    let min_r = math.fabs(l1 - l2) + 0.001
+    d = math.fclamp(x: d, lo: min_r, hi: max_r)
+    let base = math.atan2(y: dy, x: dx)
+    let cos_a = math.fclamp(x: (l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), lo: 0.0 - 1.0, hi: 1.0)
+    let angle_a = math.acos(cos_a)
+    let joint_angle = base + bend * angle_a
+    return Joint { x: x0 + math.cos(joint_angle) * l1, y: y0 + math.sin(joint_angle) * l1 }
+}
+
+pure fn solve_three_bone(hip_x: f64, hip_y: f64, foot_x: f64, foot_y: f64,
+        l1: f64, l2: f64, l3: f64, bend: f64) -> IK {
+    let dx = foot_x - hip_x
+    let dy = foot_y - hip_y
+    var dist = math.hypot(dx: dx, dy: dy)
+    if dist < 0.001 { dist = 0.001 }
+    let dir_angle = math.atan2(y: dy, x: dx)
+    let max_reach = l1 + l2 + l3 - 0.5
+    let clamped = math.fmin(dist, max_reach)
+    let t_x = hip_x + math.cos(dir_angle) * clamped
+    let t_y = hip_y + math.sin(dir_angle) * clamped
+    let ankle_off = dir_angle + bend * 0.48
+    var ankle_x = t_x - math.cos(ankle_off) * l3
+    var ankle_y = t_y - math.sin(ankle_off) * l3
+    let ha_dx = ankle_x - hip_x
+    let ha_dy = ankle_y - hip_y
+    var ha_dist = math.hypot(dx: ha_dx, dy: ha_dy)
+    if ha_dist < 0.001 { ha_dist = 0.001 }
+    let max_ha = l1 + l2 - 0.5
+    if ha_dist > max_ha {
+        let s = max_ha / ha_dist
+        ankle_x = hip_x + ha_dx * s
+        ankle_y = hip_y + ha_dy * s
+    }
+    let knee = solve_two_bone(x0: hip_x, y0: hip_y, tx: ankle_x, ty: ankle_y, l1: l1, l2: l2, bend: bend)
+    let af_angle = math.atan2(y: t_y - ankle_y, x: t_x - ankle_x)
+    let exact_foot_x = ankle_x + math.cos(af_angle) * l3
+    let exact_foot_y = ankle_y + math.sin(af_angle) * l3
+    return IK { knee_x: knee.x, knee_y: knee.y, ankle_x: ankle_x, ankle_y: ankle_y, foot_x: exact_foot_x, foot_y: exact_foot_y }
+}
+
+pure fn hip_x_of(w: List<f64>, i: i64) -> f64 {
+    let a = gv(w: w, i: S_ANGLE) + leg_hip_a(i)
+    return gv(w: w, i: S_X) + math.cos(a) * HIP_OFFSET
+}
+
+pure fn hip_y_of(w: List<f64>, i: i64) -> f64 {
+    let a = gv(w: w, i: S_ANGLE) + leg_hip_a(i)
+    return gv(w: w, i: S_Y) + math.sin(a) * HIP_OFFSET
+}
+
+// ---------------------------------------------------------------------------
+// Public state helpers and getters.
+
+pub pure fn clamp_speed(level: i64) -> i64 {
+    return math.clamp(v: level, lo: 0, hi: MAX_SPEED_LEVEL)
+}
+
+pub pure fn speed_value(level: i64) -> f64 {
+    let lv = clamp_speed(level: level)
+    return 0.4 + f64(lv) * 0.1
+}
+
+pub pure fn speed_offset(level: i64) -> i64 {
+    let lv = clamp_speed(level: level)
+    return (lv * 274 + MAX_SPEED_LEVEL / 2) / MAX_SPEED_LEVEL
+}
+
+pub pure fn speed_text(level: i64) -> string {
+    let lv = clamp_speed(level: level)
+    let tenths = 4 + lv
+    let whole = tenths / 10
+    let frac = tenths % 10
+    return "${whole}.${frac}x"
+}
+
+pub pure fn mode_of(w: List<f64>) -> i64 {
+    return i64(gv(w: w, i: S_MODE))
+}
+
+pub pure fn silk_on(w: List<f64>) -> bool {
+    return gb(w: w, i: S_SILK_ON)
+}
+
+pub pure fn debug_on(w: List<f64>) -> bool {
+    return gb(w: w, i: S_DEBUG_ON)
+}
+
+pub pure fn theme_of(w: List<f64>) -> i64 {
+    return i64(gv(w: w, i: S_THEME))
+}
+
+pub pure fn behavior_text(w: List<f64>) -> string {
+    let b = i64(gv(w: w, i: S_BEHAVIOR))
+    if b == 0 { return "IDLE" }
+    if b == 2 { return "DASH" }
+    if b == 3 { return "POUNCE" }
+    if b == 4 { return "CHASE" }
+    return "CRAWL"
+}
+
+pub pure fn init(width: i64, height: i64, anchors: List<i64>) -> List<f64> {
+    var anchors_final = anchors
+    if list.len(anchors_final) == 0 {
+        anchors_final = default_anchors(width: width, height: height)
+    }
+    let ac = list.len(anchors_final)
+    let cx = f64(width) * 0.5
+    let cy = f64(height) * 0.38
+    let w = list<f64>()
+    // 0..32 scalar slots.
+    list.push(w, cx)                  // 0 x
+    list.push(w, cy)                  // 1 y
+    list.push(w, 0.0)                 // 2 vx
+    list.push(w, 0.0)                 // 3 vy
+    list.push(w, 0.0)                 // 4 angle
+    list.push(w, cx + 120.0)          // 5 target_x
+    list.push(w, cy)                  // 6 target_y
+    list.push(w, 0.0)                 // 7 wander_timer
+    list.push(w, 0.0)                 // 8 active_group
+    list.push(w, 0.0)                 // 9 silk_timer
+    list.push(w, 1.0)                 // 10 behavior crawl
+    list.push(w, 2.0)                 // 11 behavior_timer
+    list.push(w, 0.0)                 // 12 action_time
+    list.push(w, 1.0)                 // 13 dash_dir_x
+    list.push(w, 0.0)                 // 14 dash_dir_y
+    list.push(w, 0.0)                 // 15 body_offset_y
+    list.push(w, 1.0)                 // 16 body_scale
+    list.push(w, 1.0)                 // 17 speed
+    list.push(w, 6.0)                 // 18 speed_level (1.0x)
+    list.push(w, 0.0)                 // 19 mode wander
+    list.push(w, 1.0)                 // 20 show_silk
+    list.push(w, 0.0)                 // 21 show_debug
+    list.push(w, 0.0)                 // 22 theme cyan
+    list.push(w, f64(width) * 0.5)    // 23 pointer_x
+    list.push(w, f64(height) * 0.4)   // 24 pointer_y
+    list.push(w, 0.0)                 // 25 has_click
+    list.push(w, cx)                  // 26 click_x
+    list.push(w, cy)                  // 27 click_y
+    list.push(w, f64(width))          // 28 width
+    list.push(w, f64(height))         // 29 height
+    list.push(w, 20260704.0)          // 30 rng
+    list.push(w, 0.0)                 // 31 silk_count
+    list.push(w, f64(ac))             // 32 anchor_count
+    // 8 legs x 11 fields.
+    var i = 0
+    while i < MAX_LEGS {
+        let a = leg_rest_a(i)
+        let fx = cx + math.cos(a) * leg_rest_r(i)
+        let fy = cy + math.sin(a) * leg_rest_r(i)
+        list.push(w, fx)      // 0 foot_x
+        list.push(w, fy)      // 1 foot_y
+        list.push(w, fx)      // 2 start_x
+        list.push(w, fy)      // 3 start_y
+        list.push(w, fx)      // 4 target_x
+        list.push(w, fy)      // 5 target_y
+        list.push(w, 0.0)     // 6 stepping
+        list.push(w, 0.0)     // 7 progress
+        list.push(w, 0.16)    // 8 duration
+        list.push(w, 0.0 - 1.0) // 9 anchor_leg
+        list.push(w, 0.0)     // 10 flash
+        i = i + 1
+    }
+    // 55 silk slots x 3 fields.
+    var s = 0
+    while s < MAX_SILK {
+        list.push(w, 0.0)
+        list.push(w, 0.0)
+        list.push(w, 0.0)
+        s = s + 1
+    }
+    // Anchors as x,y pairs (indices ANCHOR_BASE + 2*i).
+    var k = 0
+    while k < ac {
+        let p = list.get_or_zero(anchors_final, k)
+        list.push(w, f64(p & 4294967295))
+        list.push(w, f64((p >> 32) & 4294967295))
+        k = k + 1
+    }
+    return w
+}
+
+pub pure fn on_move(w: List<f64>, packed: i64) -> List<f64> {
+    // A pointer leave has no coordinates. Keep the last valid target.
+    if packed == -1 { return w }
+    let out = copy_f64(w: w)
+    list.set(out, S_POINTER_X, f64(packed & 4294967295))
+    list.set(out, S_POINTER_Y, f64((packed >> 32) & 4294967295))
+    return out
+}
+
+pub pure fn click_at(w: List<f64>, x: f64, y: f64) -> List<f64> {
+    let out = copy_f64(w: w)
+    list.set(out, S_HAS_CLICK, 1.0)
+    list.set(out, S_CLICK_X, x)
+    list.set(out, S_CLICK_Y, y)
+    return out
+}
+
+pub pure fn click(w: List<f64>) -> List<f64> {
+    return click_at(w: w, x: gv(w: w, i: S_POINTER_X), y: gv(w: w, i: S_POINTER_Y))
+}
+
+pub pure fn set_mode(w: List<f64>, mode: i64) -> List<f64> {
+    let out = copy_f64(w: w)
+    list.set(out, S_MODE, f64(mode))
+    list.set(out, S_HAS_CLICK, 0.0)
+    return out
+}
+
+pub pure fn toggle_silk(w: List<f64>) -> List<f64> {
+    let out = copy_f64(w: w)
+    let now = gb(w: w, i: S_SILK_ON) == false
+    if now { list.set(out, S_SILK_ON, 1.0) } else { list.set(out, S_SILK_ON, 0.0) }
+    if now == false { list.set(out, S_SILK_COUNT, 0.0) }
+    return out
+}
+
+pub pure fn toggle_debug(w: List<f64>) -> List<f64> {
+    let out = copy_f64(w: w)
+    let now = gb(w: w, i: S_DEBUG_ON) == false
+    if now { list.set(out, S_DEBUG_ON, 1.0) } else { list.set(out, S_DEBUG_ON, 0.0) }
+    return out
+}
+
+pub pure fn set_theme(w: List<f64>, theme: i64) -> List<f64> {
+    let out = copy_f64(w: w)
+    list.set(out, S_THEME, f64(theme))
+    return out
+}
+
+pub pure fn set_speed_level(w: List<f64>, level: i64) -> List<f64> {
+    let lv = clamp_speed(level: level)
+    let out = copy_f64(w: w)
+    list.set(out, S_SPEED_LEVEL, f64(lv))
+    list.set(out, S_SPEED, speed_value(level: lv))
+    return out
+}
+
+// ---------------------------------------------------------------------------
+// Simulation tick.
+
+pure fn wrap_diff(a: f64) -> f64 {
+    var d = a
+    while d > PI { d = d - TWO_PI }
+    while d < 0.0 - PI { d = d + TWO_PI }
+    return d
+}
+
+pure fn pick_wander(w: List<f64>, rng_in: i64) -> Pick {
+    var rng = rng_in
+    let n = anchor_count(w: w)
+    let width_f = gv(w: w, i: S_WIDTH)
+    let height_f = gv(w: w, i: S_HEIGHT)
+    var tx = gv(w: w, i: S_TARGET_X)
+    var ty = gv(w: w, i: S_TARGET_Y)
+    rng = rng_next(rng)
+    let roll = rng01(rng)
+    if n > 0 && roll < 0.78 {
+        rng = rng_next(rng)
+        var idx = i64(rng01(rng) * f64(n))
+        if idx < 0 { idx = 0 }
+        if idx >= n { idx = n - 1 }
+        tx = anchor_at_x(w: w, idx: idx)
+        ty = anchor_at_y(w: w, idx: idx)
+    } else {
+        let margin = 90.0
+        var mw = width_f - margin * 2.0
+        var mh = height_f - margin * 2.0
+        if mw < 100.0 { mw = 100.0 }
+        if mh < 100.0 { mh = 100.0 }
+        rng = rng_next(rng)
+        tx = margin + rng01(rng) * mw
+        rng = rng_next(rng)
+        ty = margin + rng01(rng) * mh
+    }
+    rng = rng_next(rng)
+    let timer = 1.6 + rng01(rng) * 2.4
+    return Pick { x: tx, y: ty, timer: timer, rng: rng }
+}
+
+pub pure fn step(walker: List<f64>, dt: f64) -> List<f64> {
+    let w = copy_f64(walker)
+    let speed = gv(w: w, i: S_SPEED)
+    let width_f = gv(w: w, i: S_WIDTH)
+    let height_f = gv(w: w, i: S_HEIGHT)
+    let prev_action = gv(w: w, i: S_ACTION_TIME)
+    list.set(w, S_ACTION_TIME, prev_action + dt)
+    let prev_bt = gv(w: w, i: S_BEHAVIOR_TIMER)
+    list.set(w, S_BEHAVIOR_TIMER, prev_bt - dt)
+
+    var rng = i64(gv(w: w, i: S_RNG))
+    // Contact flash timers.
+    var fi = 0
+    while fi < MAX_LEGS {
+        let base = leg_base(fi)
+        let fl = gv(w: w, i: base + 10)
+        if fl > 0.0 {
+            var nf = fl - dt
+            if nf < 0.0 { nf = 0.0 }
+            list.set(w, base + 10, nf)
+        }
+        fi = fi + 1
+    }
+
+    // --- 0. Random behaviors in wander mode without explicit click.
+    let has_click0 = gv(w: w, i: S_HAS_CLICK) != 0.0
+    let mode0 = i64(gv(w: w, i: S_MODE))
+    if has_click0 == false && mode0 == 0 && gv(w: w, i: S_BEHAVIOR_TIMER) <= 0.0 {
+        rng = rng_next(rng)
+        let roll = rng01(rng)
+        if roll < 0.25 {
+            list.set(w, S_BEHAVIOR, 0.0)
+            rng = rng_next(rng)
+            list.set(w, S_BEHAVIOR_TIMER, 1.4 + rng01(rng) * 1.4)
+        } else {
+            if roll < 0.55 {
+                list.set(w, S_BEHAVIOR, 1.0)
+                rng = rng_next(rng)
+                list.set(w, S_BEHAVIOR_TIMER, 2.2 + rng01(rng) * 2.0)
+                let pk = pick_wander(w: w, rng_in: rng)
+                list.set(w, S_TARGET_X, pk.x)
+                list.set(w, S_TARGET_Y, pk.y)
+                list.set(w, S_WANDER_TIMER, pk.timer)
+                rng = pk.rng
+            } else {
+                if roll < 0.80 {
+                    list.set(w, S_BEHAVIOR, 2.0)
+                    list.set(w, S_BEHAVIOR_TIMER, 0.42)
+                    let pk = pick_wander(w: w, rng_in: rng)
+                    list.set(w, S_TARGET_X, pk.x)
+                    list.set(w, S_TARGET_Y, pk.y)
+                    list.set(w, S_WANDER_TIMER, pk.timer)
+                    rng = pk.rng
+                    let dxd = pk.x - gv(w: w, i: S_X)
+                    let dyd = pk.y - gv(w: w, i: S_Y)
+                    var lend = math.hypot(dx: dxd, dy: dyd)
+                    if lend < 1.0 { lend = 1.0 }
+                    list.set(w, S_DASH_X, dxd / lend)
+                    list.set(w, S_DASH_Y, dyd / lend)
+                } else {
+                    list.set(w, S_BEHAVIOR, 3.0)
+                    list.set(w, S_BEHAVIOR_TIMER, 0.72)
+                    list.set(w, S_ACTION_TIME, 0.0)
+                    let pk = pick_wander(w: w, rng_in: rng)
+                    list.set(w, S_TARGET_X, pk.x)
+                    list.set(w, S_TARGET_Y, pk.y)
+                    list.set(w, S_WANDER_TIMER, pk.timer)
+                    rng = pk.rng
+                    let dxp = pk.x - gv(w: w, i: S_X)
+                    let dyp = pk.y - gv(w: w, i: S_Y)
+                    var lenp = math.hypot(dx: dxp, dy: dyp)
+                    if lenp < 1.0 { lenp = 1.0 }
+                    list.set(w, S_DASH_X, dxp / lenp)
+                    list.set(w, S_DASH_Y, dyp / lenp)
+                }
+            }
+        }
+    }
+
+    // --- 1. Steering.
+    let wx = gv(w: w, i: S_X)
+    let wy = gv(w: w, i: S_Y)
+    let off_margin = 48.0
+    let is_off = wx < off_margin || wx > width_f - off_margin || wy < off_margin || wy > height_f - off_margin
+    let has_click = gv(w: w, i: S_HAS_CLICK) != 0.0
+    if has_click {
+        let cx = gv(w: w, i: S_CLICK_X)
+        let cy = gv(w: w, i: S_CLICK_Y)
+        list.set(w, S_TARGET_X, cx)
+        list.set(w, S_TARGET_Y, cy)
+        let d_click = math.hypot(dx: cx - wx, dy: cy - wy)
+        if d_click < 22.0 {
+            list.set(w, S_HAS_CLICK, 0.0)
+            list.set(w, S_BEHAVIOR, 0.0)
+            list.set(w, S_BEHAVIOR_TIMER, 1.2)
+        } else {
+            list.set(w, S_BEHAVIOR, 2.0)
+            list.set(w, S_DASH_X, (cx - wx) / d_click)
+            list.set(w, S_DASH_Y, (cy - wy) / d_click)
+            list.set(w, S_BEHAVIOR_TIMER, 0.25)
+        }
+    } else {
+        if is_off {
+            let pad_x = math.fmin(180.0, width_f * 0.22)
+            let pad_y = math.fmin(160.0, height_f * 0.22)
+            let tx = math.fmax(pad_x, math.fmin(width_f - pad_x, wx))
+            let ty = math.fmax(pad_y, math.fmin(height_f - pad_y, wy))
+            list.set(w, S_TARGET_X, tx)
+            list.set(w, S_TARGET_Y, ty)
+            let dxr = tx - wx
+            let dyr = ty - wy
+            var lenr = math.hypot(dx: dxr, dy: dyr)
+            if lenr < 1.0 { lenr = 1.0 }
+            list.set(w, S_DASH_X, dxr / lenr)
+            list.set(w, S_DASH_Y, dyr / lenr)
+            let beh0 = i64(gv(w: w, i: S_BEHAVIOR))
+            if beh0 != 3 || gv(w: w, i: S_BEHAVIOR_TIMER) <= 0.0 {
+                if lenr > 180.0 { list.set(w, S_BEHAVIOR, 3.0) } else { list.set(w, S_BEHAVIOR, 2.0) }
+                list.set(w, S_BEHAVIOR_TIMER, 0.55)
+                list.set(w, S_ACTION_TIME, 0.0)
+            }
+        } else {
+            let mode1 = i64(gv(w: w, i: S_MODE))
+            if mode1 == 1 {
+                let px = gv(w: w, i: S_POINTER_X)
+                let py = gv(w: w, i: S_POINTER_Y)
+                list.set(w, S_TARGET_X, px)
+                list.set(w, S_TARGET_Y, py)
+                let d_mouse = math.hypot(dx: px - wx, dy: py - wy)
+                if d_mouse > 4.0 {
+                    list.set(w, S_DASH_X, (px - wx) / d_mouse)
+                    list.set(w, S_DASH_Y, (py - wy) / d_mouse)
+                }
+                if d_mouse < 42.0 {
+                    list.set(w, S_BEHAVIOR, 0.0)
+                    list.set(w, S_BEHAVIOR_TIMER, 0.6)
+                } else {
+                    let beh1 = i64(gv(w: w, i: S_BEHAVIOR))
+                    let bt1 = gv(w: w, i: S_BEHAVIOR_TIMER)
+                    let keep_pounce = beh1 == 3 && bt1 > 0.0
+                    let keep_dash = beh1 == 2 && bt1 > 0.0 && d_mouse > 110.0
+                    if keep_pounce || keep_dash {
+                        // Current crouch/lunge or dash continues.
+                    } else {
+                        if bt1 <= 0.0 || beh1 == 0 {
+                            if d_mouse > 240.0 {
+                                rng = rng_next(rng)
+                                let rll = rng01(rng)
+                                if rll < 0.45 {
+                                    list.set(w, S_BEHAVIOR, 3.0)
+                                    list.set(w, S_BEHAVIOR_TIMER, 0.72)
+                                    list.set(w, S_ACTION_TIME, 0.0)
+                                } else {
+                                    list.set(w, S_BEHAVIOR, 2.0)
+                                    list.set(w, S_BEHAVIOR_TIMER, 0.48)
+                                }
+                            } else {
+                                if d_mouse > 120.0 {
+                                    rng = rng_next(rng)
+                                    let rll = rng01(rng)
+                                    if rll < 0.28 {
+                                        list.set(w, S_BEHAVIOR, 3.0)
+                                        list.set(w, S_BEHAVIOR_TIMER, 0.68)
+                                        list.set(w, S_ACTION_TIME, 0.0)
+                                    } else {
+                                        list.set(w, S_BEHAVIOR, 4.0)
+                                        list.set(w, S_BEHAVIOR_TIMER, 0.9)
+                                    }
+                                } else {
+                                    list.set(w, S_BEHAVIOR, 4.0)
+                                    list.set(w, S_BEHAVIOR_TIMER, 0.5)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if i64(gv(w: w, i: S_BEHAVIOR)) == 1 {
+                    let wt = gv(w: w, i: S_WANDER_TIMER) - dt
+                    list.set(w, S_WANDER_TIMER, wt)
+                    let d_wander = math.hypot(dx: gv(w: w, i: S_TARGET_X) - wx, dy: gv(w: w, i: S_TARGET_Y) - wy)
+                    if wt <= 0.0 || d_wander < 28.0 {
+                        let pk2 = pick_wander(w: w, rng_in: rng)
+                        list.set(w, S_TARGET_X, pk2.x)
+                        list.set(w, S_TARGET_Y, pk2.y)
+                        list.set(w, S_WANDER_TIMER, pk2.timer)
+                        rng = pk2.rng
+                    }
+                }
+            }
+        }
+    }
+
+    // --- 2. Body movement.
+    var desired_vx = 0.0
+    var desired_vy = 0.0
+    list.set(w, S_BODY_OFF_Y, 0.0)
+    list.set(w, S_BODY_SCALE, 1.0)
+    let bx = gv(w: w, i: S_X)
+    let by = gv(w: w, i: S_Y)
+    let dx = gv(w: w, i: S_TARGET_X) - bx
+    let dy = gv(w: w, i: S_TARGET_Y) - by
+    let dist = math.hypot(dx: dx, dy: dy)
+    let beh = i64(gv(w: w, i: S_BEHAVIOR))
+    var cur_angle = gv(w: w, i: S_ANGLE)
+    if beh == 0 {
+        let off_y = math.sin(gv(w: w, i: S_ACTION_TIME) * 3.2) * 2.2
+        let sc = 1.0 + math.sin(gv(w: w, i: S_ACTION_TIME) * 3.2) * 0.025
+        list.set(w, S_BODY_OFF_Y, off_y)
+        list.set(w, S_BODY_SCALE, sc)
+    } else {
+        if beh == 4 {
+            let chase_speed = 235.0 * speed
+            if dist > 4.0 {
+                let target_angle = math.atan2(y: dy, x: dx)
+                let diff = wrap_diff(target_angle - cur_angle)
+                cur_angle = cur_angle + diff * math.fmin(1.0, dt * 10.0)
+                desired_vx = (dx / dist) * chase_speed
+                desired_vy = (dy / dist) * chase_speed
+            }
+            list.set(w, S_BODY_SCALE, 0.985)
+        } else {
+            if beh == 2 {
+                let dash_speed = 360.0 * speed
+                desired_vx = gv(w: w, i: S_DASH_X) * dash_speed
+                desired_vy = gv(w: w, i: S_DASH_Y) * dash_speed
+                if dist > 4.0 {
+                    let target_angle = math.atan2(y: gv(w: w, i: S_DASH_Y), x: gv(w: w, i: S_DASH_X))
+                    let diff = wrap_diff(target_angle - cur_angle)
+                    cur_angle = cur_angle + diff * math.fmin(1.0, dt * 14.0)
+                }
+                list.set(w, S_BODY_SCALE, 0.96)
+            } else {
+                if beh == 3 {
+                    let act = gv(w: w, i: S_ACTION_TIME)
+                    let ddx = gv(w: w, i: S_DASH_X)
+                    let ddy = gv(w: w, i: S_DASH_Y)
+                    if act < 0.28 {
+                        let crouch_t = act / 0.28
+                        desired_vx = 0.0 - ddx * 38.0
+                        desired_vy = 0.0 - ddy * 38.0
+                        list.set(w, S_BODY_OFF_Y, crouch_t * 5.5)
+                        list.set(w, S_BODY_SCALE, 1.0 - crouch_t * 0.08)
+                    } else {
+                        let lunge_speed = 420.0 * speed
+                        desired_vx = ddx * lunge_speed
+                        desired_vy = ddy * lunge_speed
+                        list.set(w, S_BODY_OFF_Y, 0.0 - 6.0)
+                        list.set(w, S_BODY_SCALE, 1.07)
+                    }
+                    let target_angle = math.atan2(y: ddy, x: ddx)
+                    let diff = wrap_diff(target_angle - cur_angle)
+                    cur_angle = cur_angle + diff * math.fmin(1.0, dt * 16.0)
+                } else {
+                    let max_speed = 145.0 * speed
+                    var desired_speed = 0.0
+                    if dist > 12.0 { desired_speed = math.fmin(max_speed, dist * 2.4) }
+                    if dist > 4.0 {
+                        let target_angle = math.atan2(y: dy, x: dx)
+                        let diff = wrap_diff(target_angle - cur_angle)
+                        cur_angle = cur_angle + diff * math.fmin(1.0, dt * 6.5)
+                        desired_vx = (dx / dist) * desired_speed
+                        desired_vy = (dy / dist) * desired_speed
+                    }
+                }
+            }
+        }
+    }
+    var accel = 7.0
+    if beh == 2 || beh == 3 { accel = 14.0 }
+    let nvx = gv(w: w, i: S_VX) + (desired_vx - gv(w: w, i: S_VX)) * math.fmin(1.0, dt * accel)
+    let nvy = gv(w: w, i: S_VY) + (desired_vy - gv(w: w, i: S_VY)) * math.fmin(1.0, dt * accel)
+    list.set(w, S_VX, nvx)
+    list.set(w, S_VY, nvy)
+    list.set(w, S_ANGLE, cur_angle)
+    let hard_pad = 420.0
+    let nx = math.fclamp(x: bx + nvx * dt, lo: 0.0 - hard_pad, hi: width_f + hard_pad)
+    let ny = math.fclamp(x: by + nvy * dt, lo: 0.0 - hard_pad, hi: height_f + hard_pad)
+    list.set(w, S_X, nx)
+    list.set(w, S_Y, ny)
+
+    // --- 3. Silk trail.
+    let st = gv(w: w, i: S_SILK_TIMER) + dt
+    list.set(w, S_SILK_TIMER, st)
+    if gv(w: w, i: S_SILK_ON) != 0.0 && st >= 0.045 {
+        list.set(w, S_SILK_TIMER, 0.0)
+        let sc = i64(gv(w: w, i: S_SILK_COUNT))
+        if sc < MAX_SILK {
+            let sb = SILK_BASE + sc * SILK_STRIDE
+            list.set(w, sb, nx)
+            list.set(w, sb + 1, ny)
+            list.set(w, sb + 2, 1.0)
+            list.set(w, S_SILK_COUNT, f64(sc + 1))
+        } else {
+            var si = 0
+            while si < 54 {
+                let a0 = SILK_BASE + si * SILK_STRIDE
+                let a1 = SILK_BASE + (si + 1) * SILK_STRIDE
+                list.set(w, a0, gv(w: w, i: a1))
+                list.set(w, a0 + 1, gv(w: w, i: a1 + 1))
+                list.set(w, a0 + 2, gv(w: w, i: a1 + 2))
+                si = si + 1
+            }
+            let lb = SILK_BASE + 54 * SILK_STRIDE
+            list.set(w, lb, nx)
+            list.set(w, lb + 1, ny)
+            list.set(w, lb + 2, 1.0)
+        }
+    }
+    let scount = i64(gv(w: w, i: S_SILK_COUNT))
+    var sj = 0
+    var si2 = 0
+    while si2 < scount {
+        let ib = SILK_BASE + si2 * SILK_STRIDE
+        let life = gv(w: w, i: ib + 2) - dt * 0.28
+        if life > 0.0 {
+            let jb = SILK_BASE + sj * SILK_STRIDE
+            list.set(w, jb, gv(w: w, i: ib))
+            list.set(w, jb + 1, gv(w: w, i: ib + 1))
+            list.set(w, jb + 2, life)
+            sj = sj + 1
+        }
+        si2 = si2 + 1
+    }
+    list.set(w, S_SILK_COUNT, f64(sj))
+
+    // --- 4. Alternating tripod gait.
+    var group_stepping = false
+    let active_group = i64(gv(w: w, i: S_ACTIVE_GROUP))
+    var li = 0
+    while li < MAX_LEGS {
+        let base = leg_base(li)
+        if gv(w: w, i: base + 6) != 0.0 {
+            let dur = math.fmax(0.01, gv(w: w, i: base + 8))
+            var prog = gv(w: w, i: base + 7) + dt / dur
+            if prog >= 1.0 {
+                prog = 1.0
+                list.set(w, base + 7, prog)
+                list.set(w, base + 6, 0.0)
+                list.set(w, base, gv(w: w, i: base + 4))
+                list.set(w, base + 1, gv(w: w, i: base + 5))
+                if gv(w: w, i: base + 9) >= 0.0 {
+                    list.set(w, base + 10, 0.42)
+                }
+            } else {
+                list.set(w, base + 7, prog)
+                let t = prog
+                var ease = 0.0
+                if t < 0.5 {
+                    ease = 2.0 * t * t
+                } else {
+                    let u = 0.0 - 2.0 * t + 2.0
+                    ease = 1.0 - (u * u) / 2.0
+                }
+                let sx = gv(w: w, i: base + 2)
+                let sy = gv(w: w, i: base + 3)
+                let tx = gv(w: w, i: base + 4)
+                let ty = gv(w: w, i: base + 5)
+                list.set(w, base, sx + (tx - sx) * ease)
+                list.set(w, base + 1, sy + (ty - sy) * ease)
+            }
+            if leg_group(li) == active_group { group_stepping = true }
+        }
+        li = li + 1
+    }
+
+    if group_stepping == false {
+        let next_group = 1 - active_group
+        var triggered = false
+        let base_threshold = 58.0
+        let max_reach_step = LEG_LEN * 3.0 - 10.0
+        var gi = 0
+        while gi < MAX_LEGS {
+            let base = leg_base(gi)
+            if leg_group(gi) == next_group && gv(w: w, i: base + 6) == 0.0 {
+                let hx = hip_x_of(w: w, i: gi)
+                let hy = hip_y_of(w: w, i: gi)
+                let ia = gv(w: w, i: S_ANGLE) + leg_rest_a(gi)
+                let ideal_x = gv(w: w, i: S_X) + math.cos(ia) * leg_rest_r(gi)
+                let ideal_y = gv(w: w, i: S_Y) + math.sin(ia) * leg_rest_r(gi)
+                let fx = gv(w: w, i: base)
+                let fy = gv(w: w, i: base + 1)
+                let drift = math.hypot(dx: fx - ideal_x, dy: fy - ideal_y)
+                let reach = math.hypot(dx: fx - hx, dy: fy - hy)
+                var detach = base_threshold
+                if gv(w: w, i: base + 9) >= 0.0 { detach = base_threshold * 1.38 }
+                if drift > detach || reach > max_reach_step {
+                    let anchor_idx = nearest_anchor(w: w, x: ideal_x, y: ideal_y, max_dist: 72.0)
+                    list.set(w, base + 2, fx)
+                    list.set(w, base + 3, fy)
+                    if anchor_idx >= 0 {
+                        list.set(w, base + 4, anchor_at_x(w: w, idx: anchor_idx))
+                        list.set(w, base + 5, anchor_at_y(w: w, idx: anchor_idx))
+                        list.set(w, base + 9, f64(anchor_idx))
+                    } else {
+                        list.set(w, base + 4, ideal_x)
+                        list.set(w, base + 5, ideal_y)
+                        list.set(w, base + 9, 0.0 - 1.0)
+                    }
+                    list.set(w, base + 6, 1.0)
+                    list.set(w, base + 7, 0.0)
+                    if beh == 2 || beh == 3 {
+                        list.set(w, base + 8, 0.10)
+                    } else {
+                        list.set(w, base + 8, 0.16)
+                    }
+                    triggered = true
+                }
+            }
+            gi = gi + 1
+        }
+        if triggered { list.set(w, S_ACTIVE_GROUP, f64(next_group)) }
+    }
+    list.set(w, S_RNG, f64(rng))
+    return w
+}
+
+// ---------------------------------------------------------------------------
+// Primitive renderer (draw order matches the reference canvas).
+
+pub pure fn render(walker: List<f64>) -> List<i64> {
+    let marks = list<gfx2d.Mark>()
+    let theme = i64(gv(w: walker, i: S_THEME))
+    let accent = accent_rgb(theme: theme)
+    let dark = ink_dark()
+    let n_anchors = anchor_count(w: walker)
+    let debug = gb(w: walker, i: S_DEBUG_ON)
+
+    // 1. Debug anchor dots.
+    if debug {
+        var ai = 0
+        while ai < n_anchors {
+            let q = gfx2d.pointf(anchor_at_x(w: walker, idx: ai), anchor_at_y(w: walker, idx: ai))
+            list.push(marks, gfx2d.line(color: accent, alpha: 71, a: q, b: q, width: 40))
+            ai = ai + 1
+        }
+    }
+
+    // 1b. Sticky token flash capsule (420ms like the DOM .hit class).
+    var hfi = 0
+    while hfi < MAX_LEGS {
+        let base = leg_base(hfi)
+        let fl = gv(w: walker, i: base + 10)
+        if fl > 0.0 && gv(w: walker, i: base + 9) >= 0.0 {
+            let idx = i64(gv(w: walker, i: base + 9))
+            if idx < n_anchors {
+                let ax = anchor_at_x(w: walker, idx: idx)
+                let ay = anchor_at_y(w: walker, idx: idx)
+                list.push(marks, gfx2d.rect(color: accent, alpha: 56, a: gfx2d.pointf(ax - 24.0, ay - 10.0), b: gfx2d.pointf(ax + 24.0, ay + 10.0), radius: 40, key: 0))
+            }
+        }
+        hfi = hfi + 1
+    }
+
+    // 2. Silk trail.
+    let silk_on = gb(w: walker, i: S_SILK_ON)
+    let scount = i64(gv(w: walker, i: S_SILK_COUNT))
+    if silk_on && scount > 1 {
+        var si = 1
+        while si < scount {
+            let ib = SILK_BASE + si * SILK_STRIDE
+            let pb = SILK_BASE + (si - 1) * SILK_STRIDE
+            let al = i64(math.fclamp(x: gv(w: walker, i: ib + 2) * 0.35 * 255.0, lo: 0.0, hi: 255.0))
+            list.push(marks, gfx2d.line(color: accent, alpha: al, a: gfx2d.pointf(gv(w: walker, i: pb), gv(w: walker, i: pb + 1)), b: gfx2d.pointf(gv(w: walker, i: ib), gv(w: walker, i: ib + 1)), width: 12))
+            si = si + 1
+        }
+    }
+
+    // 3. Legs.
+    var i = 0
+    while i < MAX_LEGS {
+        let base = leg_base(i)
+        let hx = hip_x_of(w: walker, i: i)
+        let hy = hip_y_of(w: walker, i: i)
+        var lift = 0.0
+        if gv(w: walker, i: base + 6) != 0.0 {
+            lift = math.sin(gv(w: walker, i: base + 7) * PI) * 14.0
+        }
+        let fx = gv(w: walker, i: base)
+        let fdy = gv(w: walker, i: base + 1) - lift
+        let ik = solve_three_bone(hip_x: hx, hip_y: hy, foot_x: fx, foot_y: fdy,
+            l1: LEG_LEN, l2: LEG_LEN, l3: LEG_LEN, bend: leg_bend(i))
+        let hip_p = gfx2d.pointf(hx, hy)
+        let knee_p = gfx2d.pointf(ik.knee_x, ik.knee_y)
+        let ankle_p = gfx2d.pointf(ik.ankle_x, ik.ankle_y)
+        let foot_p = gfx2d.pointf(ik.foot_x, ik.foot_y)
+
+        list.push(marks, gfx2d.line(color: dark, alpha: 230, a: hip_p, b: knee_p, width: 55))
+        list.push(marks, gfx2d.line(color: dark, alpha: 230, a: knee_p, b: ankle_p, width: 55))
+        list.push(marks, gfx2d.line(color: dark, alpha: 230, a: ankle_p, b: foot_p, width: 55))
+        list.push(marks, gfx2d.line(color: accent, alpha: 235, a: hip_p, b: knee_p, width: 24))
+        list.push(marks, gfx2d.line(color: accent, alpha: 235, a: knee_p, b: ankle_p, width: 24))
+        list.push(marks, gfx2d.line(color: accent, alpha: 235, a: ankle_p, b: foot_p, width: 24))
+
+        // Joints: dark disc + accent ring.
+        list.push(marks, gfx2d.line(color: dark, alpha: 255, a: hip_p, b: hip_p, width: 64))
+        list.push(marks, gfx2d.arc(color: accent, alpha: 255, a: gfx2d.pointf(hx - 4.0, hy - 4.0), b: gfx2d.pointf(hx + 4.0, hy + 4.0), start: 0, sweep: 3600, width: 16, key: 0))
+        list.push(marks, gfx2d.line(color: dark, alpha: 255, a: knee_p, b: knee_p, width: 68))
+        list.push(marks, gfx2d.arc(color: accent, alpha: 255, a: gfx2d.pointf(ik.knee_x - 4.2, ik.knee_y - 4.2), b: gfx2d.pointf(ik.knee_x + 4.2, ik.knee_y + 4.2), start: 0, sweep: 3600, width: 16, key: 0))
+        list.push(marks, gfx2d.line(color: dark, alpha: 255, a: ankle_p, b: ankle_p, width: 56))
+        list.push(marks, gfx2d.arc(color: accent, alpha: 255, a: gfx2d.pointf(ik.ankle_x - 3.6, ik.ankle_y - 3.6), b: gfx2d.pointf(ik.ankle_x + 3.6, ik.ankle_y + 3.6), start: 0, sweep: 3600, width: 16, key: 0))
+
+        // Foot tip + sticky contact ring.
+        list.push(marks, gfx2d.line(color: accent, alpha: 255, a: foot_p, b: foot_p, width: 48))
+        if gv(w: walker, i: base + 6) == 0.0 && gv(w: walker, i: base + 9) >= 0.0 {
+            list.push(marks, gfx2d.glow(p: foot_p, radius: 11, color: accent, alpha: 115))
+            list.push(marks, gfx2d.arc(color: accent, alpha: 140, a: gfx2d.pointf(ik.foot_x - 5.2, ik.foot_y - 5.2), b: gfx2d.pointf(ik.foot_x + 5.2, ik.foot_y + 5.2), start: 0, sweep: 3600, width: 12, key: 0))
+        }
+
+        // Debug dashed IK target vector.
+        if debug && gv(w: walker, i: base + 6) != 0.0 {
+            let x1 = gv(w: walker, i: base + 4)
+            let y1 = gv(w: walker, i: base + 5)
+            let ddx = x1 - fx
+            let ddy = y1 - fdy
+            let dlen = math.hypot(dx: ddx, dy: ddy)
+            if dlen > 1.0 {
+                list.push(marks, gfx2d.dashed_line(
+                    a: gfx2d.pointf(x: fx, y: fdy),
+                    b: gfx2d.pointf(x: x1, y: y1),
+                    color: accent,
+                    alpha: 89,
+                    width: 10))
+            }
+        }
+        i = i + 1
+    }
+
+    // 4. Rectangular chassis (54 x 30).
+    let cx = gv(w: walker, i: S_X)
+    let cy = gv(w: walker, i: S_Y) + gv(w: walker, i: S_BODY_OFF_Y)
+    let angle = gv(w: walker, i: S_ANGLE)
+    let origin = gfx2d.pointf(cx,cy)
+    let sc = gv(w: walker, i: S_BODY_SCALE)
+
+    let body_matrix = gfx2d.matrix(origin: origin, angle: angle, factor: sc)
+    let p0 = gfx2d.transform_point(body_matrix, gfx2d.pointf(0.0 - 27.0,0.0 - 15.0))
+    let p1 = gfx2d.transform_point(body_matrix, gfx2d.pointf(27.0,0.0 - 15.0))
+    let p2 = gfx2d.transform_point(body_matrix, gfx2d.pointf(27.0,15.0))
+    let p3 = gfx2d.transform_point(body_matrix, gfx2d.pointf(0.0 - 27.0,15.0))
+    list.push(marks, gfx2d.triangle(color: dark, alpha: 255, a: p0, b: p1, c: p2))
+    list.push(marks, gfx2d.triangle(color: dark, alpha: 255, a: p0, b: p2, c: p3))
+    list.push(marks, gfx2d.line(color: accent, alpha: 230, a: p0, b: p1, width: 20))
+    list.push(marks, gfx2d.line(color: accent, alpha: 230, a: p1, b: p2, width: 20))
+    list.push(marks, gfx2d.line(color: accent, alpha: 230, a: p2, b: p3, width: 20))
+    list.push(marks, gfx2d.line(color: accent, alpha: 230, a: p3, b: p0, width: 20))
+
+    let f0 = gfx2d.transform_point(body_matrix, gfx2d.pointf(0.0 - 22.0,0.0 - 10.0))
+    let f1 = gfx2d.transform_point(body_matrix, gfx2d.pointf(22.0,0.0 - 10.0))
+    let f2 = gfx2d.transform_point(body_matrix, gfx2d.pointf(22.0,10.0))
+    let f3 = gfx2d.transform_point(body_matrix, gfx2d.pointf(0.0 - 22.0,10.0))
+    list.push(marks, gfx2d.line(color: accent, alpha: 82, a: f0, b: f1, width: 10))
+    list.push(marks, gfx2d.line(color: accent, alpha: 82, a: f1, b: f2, width: 10))
+    list.push(marks, gfx2d.line(color: accent, alpha: 82, a: f2, b: f3, width: 10))
+    list.push(marks, gfx2d.line(color: accent, alpha: 82, a: f3, b: f0, width: 10))
+
+    let b0 = gfx2d.transform_point(body_matrix, gfx2d.pointf(23.0,0.0 - 9.0))
+    let b1 = gfx2d.transform_point(body_matrix, gfx2d.pointf(25.0,0.0 - 9.0))
+    let b2 = gfx2d.transform_point(body_matrix, gfx2d.pointf(25.0,9.0))
+    let b3 = gfx2d.transform_point(body_matrix, gfx2d.pointf(23.0,9.0))
+    list.push(marks, gfx2d.triangle(color: accent, alpha: 255, a: b0, b: b1, c: b2))
+    list.push(marks, gfx2d.triangle(color: accent, alpha: 255, a: b0, b: b2, c: b3))
+
+    let center = gfx2d.pointf(cx, cy)
+    let dot_w = i64(math.round(50.0 * sc))
+    list.push(marks, gfx2d.line(color: accent, alpha: 255, a: center, b: center, width: dot_w))
+
+    return gfx2d.pack(marks: marks, width: i64(math.round(gv(w: walker, i: S_WIDTH))), height: i64(math.round(gv(w: walker, i: S_HEIGHT))))
+}
+
+// ---------------------------------------------------------------------------
+// View components.
+
+pub pure fn overlay(prims: List<i64>, click: Event, move: Event) -> View {
+    return ui.button(text: "", semantic_label: "机械蜘蛛", bare: true, hover_highlight: false,
+        width: Size.fill, height: Size.fill, border_width: 0.0,
+        primitives: prims, event: click, move_event: move)
+}
+
+pub pure fn passive(prims: List<i64>) -> View {
+    return gfx2d.layer(data: prims, width: Size.fill, height: Size.fill)
+}
+
+pure fn hud_button(label: string, active: bool, action: Event, width: f64) -> View {
+    return ui.stack(width: Size.fixed(width), height: Size.fixed(36.0), children: [
+        ui.if(condition: active, child: ui.button(text: label, event: action, hover_highlight: true,
+            width: Size.fill, height: Size.fill, radius: 12.0, border_width: 1.0,
+            background: ui.rgb(r: 13, g: 56, b: 76), border: ui.rgb(r: 23, g: 100, b: 122),
+            hover_background: ui.rgb(r: 18, g: 68, b: 90),
+            style: TextStyle { size: 11.5, weight: FontWeight.medium, color: ui.rgb(r: 165, g: 243, b: 252) })),
+        ui.if(condition: active == false, child: ui.button(text: label, event: action, hover_highlight: true,
+            width: Size.fill, height: Size.fill, radius: 12.0, border_width: 1.0,
+            background: ui.rgb(r: 30, g: 41, b: 59), border: ui.rgb(r: 51, g: 65, b: 85),
+            hover_background: ui.rgb(r: 44, g: 58, b: 80),
+            style: TextStyle { size: 11.5, weight: FontWeight.medium, color: ui.rgb(r: 203, g: 213, b: 225) }))
+    ])
+}
+
+pure fn theme_dot(r: i64, g: i64, b: i64, selected: bool, action: Event, title: string) -> View {
+    return ui.stack(width: Size.fixed(26.0), height: Size.fixed(26.0), align: Align.center, children: [
+        ui.if(condition: selected, child: ui.button(text: "", semantic_label: title, event: action,
+            hover_highlight: true, width: Size.fixed(24.0), height: Size.fixed(24.0), radius: 12.0,
+            border_width: 2.0, border: ui.rgb(r: 255, g: 255, b: 255),
+            background: ui.rgb(r: r, g: g, b: b))),
+        ui.if(condition: selected == false, child: ui.button(text: "", semantic_label: title, event: action,
+            hover_highlight: true, width: Size.fixed(20.0), height: Size.fixed(20.0), radius: 10.0,
+            border_width: 0.0, background: ui.rgb(r: r, g: g, b: b)))
+    ])
+}
+
+pub pure fn hud(w: List<f64>,
+        speed: i64, speed_x: i64,
+        wander: Event, follow: Event, silk_event: Event, debug_event: Event,
+        speed_event: Event, theme_cyan: Event, theme_emerald: Event, theme_amber: Event) -> View {
+    return ui.box(width: Size.fixed(320.0), padding: ui.insets_all(16.0), radius: 16.0, border_width: 1.0,
+        background: ui.rgb(r: 15, g: 23, b: 42), border: ui.rgb(r: 38, g: 48, b: 67),
+        child: ui.column(width: Size.fill, gap: 10.0, children: [
+            ui.row(width: Size.fill, height: Size.fixed(20.0), align: Align.center, justify: Justify.space_between, children: [
+                ui.text(value: "CRAWLER HUD", width: Size.auto, height: Size.fixed(18.0), align: Align.center,
+                    style: TextStyle { size: 11.0, weight: FontWeight.semibold, color: ui.rgb(r: 226, g: 232, b: 240) }),
+                ui.box(width: Size.fixed(66.0), height: Size.fixed(20.0), radius: 10.0,
+                    border_width: 0.0, background: ui.rgb(r: 30, g: 41, b: 59),
+                    child: ui.text(value: behavior_text(w: w), width: Size.fill, height: Size.fill, align: Align.center,
+                        style: TextStyle { size: 10.0, weight: FontWeight.semibold, color: ui.rgb(r: 103, g: 232, b: 249) }))
+            ]),
+            ui.row(width: Size.fill, height: Size.fixed(36.0), gap: 8.0, children: [
+                hud_button(label: "Wander", active: mode_of(w: w) == 0, action: wander, width: 140.0),
+                hud_button(label: "Follow", active: mode_of(w: w) == 1, action: follow, width: 140.0)
+            ]),
+            ui.row(width: Size.fill, height: Size.fixed(36.0), gap: 8.0, children: [
+                ui.stack(width: Size.fixed(140.0), height: Size.fixed(36.0), children: [
+                    ui.if(condition: silk_on(w: w), child: ui.button(text: "Silk: ON", event: silk_event, hover_highlight: true,
+                        width: Size.fill, height: Size.fill, radius: 12.0, border_width: 1.0,
+                        background: ui.rgb(r: 13, g: 56, b: 76), border: ui.rgb(r: 23, g: 100, b: 122),
+                        hover_background: ui.rgb(r: 18, g: 68, b: 90),
+                        style: TextStyle { size: 11.5, weight: FontWeight.medium, color: ui.rgb(r: 165, g: 243, b: 252) })),
+                    ui.if(condition: silk_on(w: w) == false, child: ui.button(text: "Silk: OFF", event: silk_event, hover_highlight: true,
+                        width: Size.fill, height: Size.fill, radius: 12.0, border_width: 1.0,
+                        background: ui.rgb(r: 30, g: 41, b: 59), border: ui.rgb(r: 51, g: 65, b: 85),
+                        hover_background: ui.rgb(r: 44, g: 58, b: 80),
+                        style: TextStyle { size: 11.5, weight: FontWeight.medium, color: ui.rgb(r: 203, g: 213, b: 225) }))
+                ]),
+                ui.stack(width: Size.fixed(140.0), height: Size.fixed(36.0), children: [
+                    ui.if(condition: debug_on(w: w), child: ui.button(text: "Debug: ON", event: debug_event, hover_highlight: true,
+                        width: Size.fill, height: Size.fill, radius: 12.0, border_width: 1.0,
+                        background: ui.rgb(r: 13, g: 56, b: 76), border: ui.rgb(r: 23, g: 100, b: 122),
+                        hover_background: ui.rgb(r: 18, g: 68, b: 90),
+                        style: TextStyle { size: 11.5, weight: FontWeight.medium, color: ui.rgb(r: 165, g: 243, b: 252) })),
+                    ui.if(condition: debug_on(w: w) == false, child: ui.button(text: "Debug: OFF", event: debug_event, hover_highlight: true,
+                        width: Size.fill, height: Size.fill, radius: 12.0, border_width: 1.0,
+                        background: ui.rgb(r: 30, g: 41, b: 59), border: ui.rgb(r: 51, g: 65, b: 85),
+                        hover_background: ui.rgb(r: 44, g: 58, b: 80),
+                        style: TextStyle { size: 11.5, weight: FontWeight.medium, color: ui.rgb(r: 203, g: 213, b: 225) }))
+                ])
+            ]),
+            ui.column(width: Size.fill, gap: 5.0, children: [
+                ui.row(width: Size.fill, height: Size.fixed(16.0), align: Align.center, justify: Justify.space_between, children: [
+                    ui.text(value: "Speed", width: Size.auto, height: Size.fixed(14.0),
+                        style: TextStyle { size: 10.0, color: ui.rgb(r: 148, g: 163, b: 184) }),
+                    ui.text(value: speed_text(level: speed), width: Size.auto, height: Size.fixed(14.0), align: Align.end,
+                        style: TextStyle { size: 10.0, color: ui.rgb(r: 148, g: 163, b: 184) })
+                ]),
+                ui.stack(width: Size.fixed(288.0), height: Size.fixed(22.0), align: Align.center, children: [
+                    ui.box(width: Size.fill, height: Size.fixed(4.0), radius: 2.0, border_width: 0.0,
+                        background: ui.rgb(r: 51, g: 65, b: 85), child: ui.text(value: "")),
+                    ui.row(width: Size.fill, height: Size.fixed(4.0), align: Align.center, children: [
+                        ui.box(width: Size.fill, height: Size.fixed(4.0), radius: 2.0, border_width: 0.0,
+                            background: ui.rgb(r: 34, g: 211, b: 238),
+                            background_percent: speed, background_max: 18, child: ui.text(value: ""))
+                    ]),
+                    ui.button(text: "", semantic_label: "速度", bare: true, hover_highlight: false,
+                        event: speed_event, drag_steps: 18, width: Size.fixed(288.0), height: Size.fixed(22.0),
+                        border_width: 0.0, radius: 11.0),
+                    ui.row(width: Size.fill, height: Size.fill, align: Align.center, children: [
+                        ui.box(width: Size.fixed(14.0), height: Size.fixed(14.0), radius: 7.0, border_width: 0.0,
+                            background: ui.rgb(r: 34, g: 211, b: 238),
+                            translate_x: speed_x, transition_ms: 80, transition_easing: "out",
+                            shadow_color: ui.rgb(r: 0, g: 0, b: 0), shadow_opacity: 0.25,
+                            shadow_blur: 6.0, shadow_offset_y: 2.0, child: ui.text(value: ""))
+                    ])
+                ])
+            ]),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0,
+                background: ui.rgb(r: 30, g: 41, b: 59), child: ui.text(value: "")),
+            ui.row(width: Size.fill, height: Size.fixed(24.0), align: Align.center, justify: Justify.space_between, children: [
+                ui.text(value: "Theme", width: Size.auto, height: Size.fixed(16.0),
+                    style: TextStyle { size: 10.0, color: ui.rgb(r: 148, g: 163, b: 184) }),
+                ui.row(width: Size.auto, height: Size.fixed(26.0), gap: 8.0, align: Align.center, children: [
+                    theme_dot(r: 34, g: 211, b: 238, selected: theme_of(w: w) == 0, action: theme_cyan, title: "Cyber Cyan"),
+                    theme_dot(r: 52, g: 211, b: 153, selected: theme_of(w: w) == 1, action: theme_emerald, title: "Emerald Matrix"),
+                    theme_dot(r: 251, g: 191, b: 36, selected: theme_of(w: w) == 2, action: theme_amber, title: "Amber Neon")
+                ])
+            ])
+        ]))
+}
+
+pub pure fn hud_layer(w: List<f64>, speed: i64, speed_x: i64,
+        wander: Event, follow: Event, silk_event: Event, debug_event: Event,
+        speed_event: Event, theme_cyan: Event, theme_emerald: Event, theme_amber: Event) -> View {
+    return ui.column(width: Size.fill, height: Size.fill, align: Align.end, justify: Justify.end,
+        padding: ui.insets_all(16.0), children: [
+        hud(w: w, speed: speed, speed_x: speed_x, wander: wander, follow: follow,
+            silk_event: silk_event, debug_event: debug_event, speed_event: speed_event,
+            theme_cyan: theme_cyan, theme_emerald: theme_emerald, theme_amber: theme_amber)
+    ])
+}

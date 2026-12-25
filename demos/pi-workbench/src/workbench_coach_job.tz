@@ -1,0 +1,91 @@
+// One bounded OS-thread job for the native workbench coach panel.
+import coach
+import std.mem
+import std.sync
+import std.text
+import std.thread
+
+const HANDLE = 0
+const DONE = 8
+const STOP = 16
+const OUT_LEN = 24
+const TASK_LEN = 32
+const SOURCE_LEN = 40
+const EXPECTED_LEN = 48
+const USE_MCP = 56
+const TASK = 64
+const SOURCE = 2112
+const EXPECTED = 4160
+const OUT = 6208
+const OUT_CAP = 65536
+const SIZE = 71744
+
+pub fn new() -> i64 { return mem.alloc(size: SIZE, flags: 3) }
+
+fn kernel(job: i64) -> i64 {
+    let task = text.from_address(addr: job + TASK, len: mem.read_i64_fast(job + TASK_LEN, 8))
+    let source = text.from_address(addr: job + SOURCE, len: mem.read_i64_fast(job + SOURCE_LEN, 8))
+    let expected = text.from_address(addr: job + EXPECTED, len: mem.read_i64_fast(job + EXPECTED_LEN, 8))
+    let use_mcp = mem.read_i64_fast(job + USE_MCP, 8) != 0
+    var output = "coach: stopped\n"
+    if sync.atomic_load(addr: job + STOP) == 0 {
+        let outcome = coach.execute_paths(task_path: task, source: source, expected_path: expected, use_mcp: use_mcp, stop: job + STOP)
+        output = outcome.output
+    }
+    var n = text.len(output)
+    if n > OUT_CAP { n = OUT_CAP }
+    if n > 0 { mem.copy(dst: job + OUT, src: text.addr(output), len: n) }
+    mem.write_i64_fast(addr: job + OUT_LEN, len: 8, value: n)
+    sync.atomic_store(addr: job + DONE, value: 1)
+    return 0
+}
+
+pub fn start(job: i64, task: string, source: string, expected: string, use_mcp: bool) -> bool {
+    let task_n = text.len(task)
+    let source_n = text.len(source)
+    let expected_n = text.len(expected)
+    if job == 0 || task_n == 0 || task_n > 2048 || source_n == 0 || source_n > 2048 || expected_n > 2048 ||
+        mem.read_i64_fast(job + HANDLE, 8) != 0 { return false }
+    mem.copy(dst: job + TASK, src: text.addr(task), len: task_n)
+    if source_n > 0 { mem.copy(dst: job + SOURCE, src: text.addr(source), len: source_n) }
+    if expected_n > 0 { mem.copy(dst: job + EXPECTED, src: text.addr(expected), len: expected_n) }
+    mem.write_i64_fast(addr: job + TASK_LEN, len: 8, value: task_n)
+    mem.write_i64_fast(addr: job + SOURCE_LEN, len: 8, value: source_n)
+    mem.write_i64_fast(addr: job + EXPECTED_LEN, len: 8, value: expected_n)
+    var mcp = 0
+    if use_mcp { mcp = 1 }
+    mem.write_i64_fast(addr: job + USE_MCP, len: 8, value: mcp)
+    sync.atomic_store(addr: job + DONE, value: 0)
+    sync.atomic_store(addr: job + STOP, value: 0)
+    let handle = thread.spawn(kernel: kernel, arg: job)
+    mem.write_i64_fast(addr: job + HANDLE, len: 8, value: handle)
+    return handle != 0
+}
+
+pub fn done(job: i64) -> bool { return sync.atomic_load(addr: job + DONE) == 1 }
+
+pub fn stop(job: i64) -> i64 {
+    sync.atomic_store(addr: job + STOP, value: 1)
+    return 0
+}
+
+fn reap(job: i64) -> i64 {
+    let handle = mem.read_i64_fast(job + HANDLE, 8)
+    if handle != 0 {
+        thread.join_handle(handle: handle)
+        mem.write_i64_fast(addr: job + HANDLE, len: 8, value: 0)
+    }
+    return 0
+}
+
+pub fn finish(job: i64) -> string {
+    reap(job: job)
+    let n = mem.read_i64_fast(job + OUT_LEN, 8)
+    return text.substr(text.from_address(addr: job + OUT, len: n), 0, n)
+}
+
+pub fn close(job: i64) -> i64 {
+    stop(job: job)
+    reap(job: job)
+    return mem.free(addr: job, size: SIZE)
+}

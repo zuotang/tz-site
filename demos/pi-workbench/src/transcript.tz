@@ -1,0 +1,83 @@
+// transcript.tz — the CLI owns the conversation transcript.
+//
+// Every message is serialized once, appended to the openai session, and the
+// same bytes are written to the session JSONL file so a resumed run replays
+// exactly what was sent.
+import config
+import std.fs
+import std.io
+import std.json
+import std.openai
+import std.text
+
+// msg_text builds {"role":"user|assistant","content":...}.
+pub fn msg_text(role: i64, body: string) -> string {
+    let enc = json.enc_new(cap: 8192)
+    if enc == 0 { return "" }
+    json.enc_raw(h: enc, s: "{\"role\":")
+    if role == 0 {
+        json.enc_str(h: enc, s: "user")
+    } else {
+        json.enc_str(h: enc, s: "assistant")
+    }
+    json.enc_raw(h: enc, s: ",\"content\":")
+    json.enc_str(h: enc, s: body)
+    json.enc_raw(h: enc, s: "}")
+    return json.enc_text(h: enc)
+}
+
+// log_line appends one message line to the session file when `session=` is set.
+pub fn log_line(cfg: string, msg: string) -> i64 {
+    let path = config.get(raw: cfg, key: "session=")
+    if text.len(path) == 0 { return 0 }
+    if text.len(msg) == 0 { return 0 }
+    let line = text.concat(a: msg, b: "\n")
+    // append_text requires an existing file; the first message creates it.
+    if fs.exists(path: path) == false {
+        let dir = config.dir_of(path: path)
+        if text.len(dir) > 1 {
+            if fs.exists(path: dir) == false { fs.create_dir(path: dir) }
+        }
+        match fs.write_text(path: path, text: line) {
+            ok(n) => { return 0 }
+            err(e) => { return 0 - 1 }
+        }
+    }
+    let r = fs.append_text(path: path, data: line)
+    match r {
+        ok(n) => { return 0 }
+        err(e) => { return 0 - 1 }
+    }
+    return 0
+}
+
+// push adds one message to the live session and to the session log.
+pub fn push(h: i64, cfg: string, msg: string) -> i64 {
+    if text.len(msg) == 0 { return 0 - 1 }
+    if openai.append_raw(h: h, msg: msg) != 0 { return 0 - 1 }
+    return log_line(cfg: cfg, msg: msg)
+}
+
+// replay rebuilds history from the session file before the first turn when
+// resume=1.
+pub fn replay(h: i64, cfg: string) -> i64 {
+    if config.get_bool(raw: cfg, key: "resume=") != 1 { return 0 }
+    let raw = config.load_file(path: config.get(raw: cfg, key: "session="))
+    if text.len(raw) == 0 { return 0 }
+    let lines = text.split(raw, "\n")
+    let n = list.len(lines)
+    var i = 0
+    var replayed = 0
+    loop {
+        if i >= n { break }
+        let line = list.get_or_zero(lines, i)
+        if text.len(line) > 1 {
+            if openai.append_raw(h: h, msg: line) == 0 { replayed = replayed + 1 }
+        }
+        i = i + 1
+    }
+    io.print_string("[resume] ")
+    io.print_i64(replayed)
+    io.print_string(" messages\n")
+    return 0
+}

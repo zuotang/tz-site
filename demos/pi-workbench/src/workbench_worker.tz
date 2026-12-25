@@ -1,0 +1,879 @@
+// Bridges the UI state to model streaming and the native file picker.
+import skills
+import workbench_prompt
+import workbench_audit
+import workbench_state
+import workbench_models
+import workbench_mcp
+import workbench_browser_job
+import workbench_coach_job
+import std.mcp
+import std.process
+import chat_markdown
+import config
+import attachment
+import local_chat
+import chat_frames
+import tools.shell
+import tools.worker
+import std.json
+import std.openai
+import std.ui
+import std.text
+import std.mem
+import std.time
+
+const CHAT_OUT_CAP = 65536
+
+fn chat_error(reason: string) -> workbench_state.ReplyUpdate {
+    return workbench_state.ReplyUpdate { busy: 0, response: reason, status: "模型请求失败", action: "发送", reply_ok: false, markdown_blocks: chat_markdown.empty(), markdown_tail_kind: 0, markdown_tail_body: "" }
+}
+
+fn transport(h: i64) -> i64 { return openai.chat_stream_request(h: h) }
+
+struct StreamCall { audit: string tool_job: i64 h: i64 out: i64 reasoning: i64 snapshot: i64 serial: i64 show: bool local: bool }
+
+fn is_current(snapshot: i64, serial: i64) -> bool {
+    if ui.state_get_into(out: snapshot, cap: workbench_state.snapshot_size()) <= 0 { return false }
+    return mem.read_i64_fast(snapshot + workbench_state.offset_busy(), 8) != 0 &&
+        mem.read_i64_fast(snapshot + workbench_state.offset_serial(), 8) == serial
+}
+
+fn pump(call: StreamCall) -> workbench_state.ReplyUpdate {
+    let h = call.h
+    let out = call.out
+    let job = spawn(transport(h: h))
+    var step = 0
+    var shown = 0
+    var thought_shown = 0
+    var markdown = chat_markdown.begin()
+    loop {
+        if call.local && is_current(snapshot: call.snapshot, serial: call.serial) == false {
+            let started = openai.chat_stream_started(h: h)
+            cancel(job)
+            if started != 0 {
+                while openai.chat_stream_state(h: h) == 1 { time.sleep(ms: 8) }
+            }
+            openai.chat_stream_finish(h: h)
+            let stopped = chat_error("已停止。")
+            return stopped
+        }
+        step = openai.chat_stream_step_budget(h: h, max_bytes: 32768)
+        let thought_n = openai.chat_stream_reasoning_written(h: h)
+        if call.show && call.reasoning != 0 && thought_n > thought_shown && is_current(snapshot: call.snapshot, serial: call.serial) {
+            let thought = text.substr(text.from_address(addr: call.reasoning, len: thought_n), 0, thought_n)
+            ui.state_set(value: workbench_state.ReasonPatch { reasoning: thought, reasoning_active: openai.chat_stream_written(h: h) == 0 })
+            thought_shown = thought_n
+        }
+        let n = openai.chat_stream_written(h: h)
+        if call.show && thought_shown > 0 && n > 0 && shown == 0 && is_current(snapshot: call.snapshot, serial: call.serial) {
+            ui.state_set(value: workbench_state.ThoughtEnd { reasoning_active: false, thought_mode: 0 })
+        }
+        if step < 0 || step == 2 { break }
+        if call.show && n > shown && is_current(snapshot: call.snapshot, serial: call.serial) {
+            let prefix = text.substr(text.from_address(addr: out, len: n), 0, n)
+            markdown = chat_markdown.advance(previous: markdown, raw: prefix, final: false)
+            var blocks = markdown.blocks
+            if markdown.failed { blocks = chat_markdown.empty() }
+            let tail = chat_markdown.tail(markdown, prefix)
+            ui.state_set(value: workbench_state.StreamPatch { response: prefix, markdown_blocks: blocks, markdown_tail_kind: tail.kind, markdown_tail_body: tail.body })
+            shown = n
+        }
+        time.sleep(ms: 38)
+    }
+    let status = openai.chat_stream_status(h: h)
+    let done = openai.chat_stream_saw_done(h: h)
+    let n = openai.chat_stream_written(h: h)
+    let truncated = openai.chat_stream_truncated(h: h) != 0 || openai.chat_stream_reached_limit(h: h) != 0
+    openai.chat_stream_finish(h: h)
+    if status >= 300 { let failure = chat_error("模型服务返回 HTTP ${status}，请检查配置。") return failure }
+    if step != 2 || done == 0 { let failure = chat_error("模型连接失败或响应不完整，请检查网络、地址和 TLS 证书。") return failure }
+    if n == 0 && openai.finish_reason_tool_calls(h: h) == 0 { let failure = chat_error("模型没有返回可显示的文字。") return failure }
+    // Copy the borrowed output before freeing the model buffer.
+    let answer = text.substr(text.from_address(addr: out, len: n), 0, n)
+    var feedback = "READY"
+    if truncated { feedback = "模型回复达到输出上限" }
+    if call.show { markdown = chat_markdown.advance(previous: markdown, raw: answer, final: true) }
+    var blocks = markdown.blocks
+    if markdown.failed { blocks = chat_markdown.empty() }
+    return workbench_state.ReplyUpdate { busy: 0, response: answer, markdown_blocks: blocks, status: feedback, action: "发送", reply_ok: true, markdown_tail_kind: 0, markdown_tail_body: "" }
+}
+
+struct ChatCall { tool_job: i64 thinking: i64 frames: string image: string snapshot: i64 serial: i64 }
+
+fn execute_local(stream: StreamCall, input: local_chat.Input) -> workbench_state.ReplyUpdate {
+    let body = local_chat.request(input: input)
+    if body == 0 { let failure = chat_error("本地请求超过大小上限，未发送。") return failure }
+    let request = text.from_address(addr: json.enc_addr(h: body), len: json.enc_len(h: body))
+    if workbench_audit.record(path: stream.audit, event: "request", serial: stream.serial, payload: request) == false {
+        json.enc_free(h: body)
+        let failure = chat_error("调试日志写入失败，请检查 debug_log 路径；请求未发送。") return failure
+    }
+    if openai.chat_stream_begin_local(h: stream.h, request: json.enc_addr(h: body), length: json.enc_len(h: body)) != 0 {
+        json.enc_free(h: body)
+        let failure = chat_error("无法启动本地模型请求。")
+        return failure
+    }
+    var active = stream
+    if input.compact { active = StreamCall { ..stream, reasoning: 0 } }
+    var reasoning_cap = CHAT_OUT_CAP
+    if active.reasoning == 0 { reasoning_cap = 0 }
+    openai.set_reasoning_output(h: stream.h, out: active.reasoning, cap: reasoning_cap)
+    let reply = pump(call: active)
+    var observed = true
+    if workbench_audit.record(path: stream.audit, event: "assistant", serial: stream.serial, payload: reply.response) == false { observed = false }
+    let calls = openai.assistant_tool_calls_json(h: stream.h)
+    if workbench_audit.record(path: stream.audit, event: "assistant_tool_calls", serial: stream.serial, payload: calls) == false { observed = false }
+    if workbench_audit.record(path: stream.audit, event: "status", serial: stream.serial, payload: reply.status) == false { observed = false }
+    json.enc_free(h: body)
+    if observed == false { let failure = chat_error("模型返回后调试日志写入失败；本次记录不完整。") return failure }
+    return reply
+}
+
+fn run_local(call: ChatCall, cfg: string) -> workbench_state.ReplyUpdate {
+    let port = config.get_i64(raw: cfg, key: "port=", fallback: 18775)
+    var model = config.get(raw: cfg, key: "model=")
+    if model == "" { model = "Qwen4" }
+    let system = workbench_prompt.system(cfg: cfg)
+    if text.starts_with(s: system, prefix: "ERROR") { let failure = chat_error(system) return failure }
+    let h = openai.new(api_key: "-", host: "127.0.0.1")
+    if h == 0 { let failure = chat_error("无法为本地模型分配请求内存。") return failure }
+    let out = mem.alloc(size: CHAT_OUT_CAP, flags: 3)
+    if out == 0 || openai.set_loopback(h: h, port: port) != 0 {
+        if out != 0 { mem.free(addr: out, size: CHAT_OUT_CAP) }
+        openai.free(h: h)
+        let failure = chat_error("本地模型端口无效或内存不足。")
+        return failure
+    }
+    openai.set_keep_alive(h: h, enabled: true)
+    openai.set_output(h: h, out: out, cap: CHAT_OUT_CAP)
+    var tools = ""
+    let tool_mode = config.get_i64(raw: cfg, key: "agent_tools=", fallback: 0)
+    if tool_mode == 1 { tools = local_chat.read_schema() }
+    if tool_mode == 2 { tools = tools.shell.schema() }
+    if tool_mode != 2 {
+        let skill_schema = "{\"type\":\"function\",\"function\":{\"name\":\"skill\",\"description\":\"Load a skill's instructions and bundled file list by its advertised name.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}}}"
+        if tools == "" { tools = "[${skill_schema}]" }
+        else { let prefix = text.substr(tools, 0, text.len(tools) - 1) tools = "${prefix},${skill_schema}]" }
+    }
+    var reasoning = 0
+    if call.thinking != 0 {
+        reasoning = mem.alloc(size: CHAT_OUT_CAP, flags: 3)
+        if reasoning == 0 {
+            openai.free(h: h)
+            mem.free(addr: out, size: CHAT_OUT_CAP)
+            let failure = chat_error("无法为思考内容分配内存。")
+            return failure
+        }
+    }
+    let options = local_chat.Input { thinking: call.thinking, model: model, system: system, summary: "", frames: "", image: call.image, compact: false, tools: tools, exchange: "" }
+    var audit = ""
+    if config.get_i64(raw: cfg, key: "debug_log_enabled=", fallback: 0) == 1 {
+        audit = config.get(raw: cfg, key: "debug_log=")
+        if audit == "" { openai.free(h: h) if reasoning != 0 { mem.free(addr: reasoning, size: CHAT_OUT_CAP) } mem.free(addr: out, size: CHAT_OUT_CAP) let failure = chat_error("调试日志已开启，但没有设置 debug_log 路径。") return failure }
+    }
+    let stream = StreamCall { audit: audit, tool_job: call.tool_job, h: h, out: out, snapshot: call.snapshot, serial: call.serial, show: true, local: true, reasoning: reasoning }
+    let result = local_context(call: call, cfg: cfg, stream: stream, options: options)
+    openai.free(h: h)
+    if reasoning != 0 { mem.free(addr: reasoning, size: CHAT_OUT_CAP) }
+    mem.free(addr: out, size: CHAT_OUT_CAP)
+    return result
+}
+
+fn local_context(call: ChatCall, cfg: string, stream: StreamCall, options: local_chat.Input) -> workbench_state.ReplyUpdate {
+    let size = text.len(call.frames)
+    var prior_cut = mem.read_i64_fast(call.snapshot + workbench_state.offset_context_cut(), 8)
+    var summary = workbench_state.borrow(snapshot: call.snapshot, offset: workbench_state.offset_context_summary())
+    if prior_cut < 0 || prior_cut > size {
+        prior_cut = 0
+        summary = ""
+    }
+    // Own the summary before any UI state update/scheduler yield.
+    if summary != "" { summary = text.substr(summary, 0, text.len(summary)) }
+    var active = text.substr(call.frames, prior_cut, size)
+    var budget = config.get_i64(raw: cfg, key: "context_bytes=", fallback: local_chat.default_budget())
+    if budget < 8192 { budget = 8192 }
+    if budget > 600000 { budget = 600000 }
+    let force = mem.read_i64_fast(call.snapshot + workbench_state.offset_force_compact(), 8) != 0
+    if text.len(active) > budget || force {
+        var keep = budget / 3
+        if force && text.len(active) < budget { keep = text.len(active) / 2 }
+        let cut = local_chat.cut(frames: active, keep: keep)
+        if cut > 0 {
+            ui.state_set(value: workbench_state.StatusPatch { status: "正在压缩较早对话…" })
+            let prefix = text.substr(active, 0, cut)
+            let plan = local_chat.Input { ..options, summary: summary, frames: prefix, image: "", compact: true }
+            let summarizer = StreamCall { ..stream, show: false }
+            let compacted = execute_local(stream: summarizer, input: plan)
+            if is_current(snapshot: call.snapshot, serial: call.serial) == false {
+                let failure = chat_error("已停止。")
+                return failure
+            }
+            if compacted.reply_ok == false || compacted.status != "READY" {
+                let failure = chat_error("对话摘要未完成；历史未删改，可以重试。")
+                return failure
+            }
+            summary = compacted.response
+            active = text.substr(active, cut, text.len(active))
+            ui.state_set(value: workbench_state.ContextPatch { context_summary: summary, context_cut: prior_cut + cut, history_compacted: true, force_compact: false })
+            ui.state_set(value: workbench_state.StatusPatch { status: "较早对话已压缩，原始历史保留。" })
+        }
+    }
+    let plan = local_chat.Input { ..options, summary: summary, frames: active }
+    let result = execute_agent(stream: stream, input: plan, cfg: cfg)
+    return result
+}
+
+fn run_tool(stream: StreamCall, name: string, args: string, cfg: string) -> string {
+    if is_current(snapshot: stream.snapshot, serial: stream.serial) == false { return "Cancelled." }
+    if name == "skill" {
+        var skill_name = ""
+        match json.get_str(addr: text.addr(args), len: text.len(args), path: "name") {
+            ok(value) => { skill_name = value }
+            err(e) => { return "ERROR BAD_INPUT: skill name required." }
+        }
+        ui.state_set(value: workbench_state.StatusPatch { status: "正在加载技能…" })
+        return skills.load(cfg: cfg, name: skill_name)
+    }
+    let mode = config.get_i64(raw: cfg, key: "agent_tools=", fallback: 0)
+    if mode == 1 && name == "read_file" {
+        let path = local_chat.read_path(args: args)
+        if path == "" || attachment.image_path(name: path) { return "ERROR BAD_INPUT: expected a local plain-text path." }
+        let loaded = attachment.load(path: path)
+        if loaded.error != "" { return loaded.error }
+        return loaded.file_content
+    }
+    if mode != 2 { return "ERROR: tool unavailable in this profile." }
+    let problem = tools.shell.validate(name: name, args: args)
+    if problem != "" { return problem }
+    ui.state_set(value: workbench_state.StatusPatch { status: "正在执行工具：${name}" })
+    let cap = config.get_i64(raw: cfg, key: "tool_cap=", fallback: 16384)
+    let timeout = config.get_i64(raw: cfg, key: "tool_timeout_ms=", fallback: 30000)
+    let limits = "tool_cap=${cap}\ntool_timeout_ms=${timeout}\n"
+    let job = stream.tool_job
+    if tools.worker.start(job: job, name: name, args: args, cfg: limits) == false { return "ERROR: could not start tool worker." }
+    while tools.worker.done(job: job) == false {
+        if is_current(snapshot: stream.snapshot, serial: stream.serial) == false { tools.worker.stop(job: job) }
+        time.sleep(ms: 20)
+    }
+    return tools.worker.finish(job: job)
+}
+
+fn tool_target(name: string, args: string) -> string {
+    var key = "path"
+    if name == "skill" { key = "name" }
+    if name == "search" { key = "root" }
+    if name == "bash" { key = "prog" }
+    var value = ""
+    match json.get_str(addr: text.addr(args), len: text.len(args), path: key) {
+        ok(v) => { value = v }
+        err(e) => {}
+    }
+    // Keep the collapsed header concise. The exact target is shown in details.
+    return value
+}
+
+fn short_tool_target(path: string) -> string {
+    var at = text.len(path) - 1
+    while at >= 0 {
+        let c = text.byte(path, at)
+        if c == 47 || c == 92 { break }
+        at = at - 1
+    }
+    let leaf = text.substr(path, at + 1, text.len(path))
+    if text.len(leaf) <= 24 { return leaf }
+    var end = 24
+    while end > 0 && text.byte(leaf, end) >= 128 && text.byte(leaf, end) < 192 { end = end - 1 }
+    let head = text.substr(leaf, 0, end)
+    return "${head}…"
+}
+
+fn execute_agent(stream: StreamCall, input: local_chat.Input, cfg: string) -> workbench_state.ReplyUpdate {
+    var trace = workbench_state.empty_messages()
+    var plan = input
+    var round = 0
+    while round < 5 {
+        let reply = execute_local(stream: stream, input: plan)
+        if reply.reply_ok == false || openai.finish_reason_tool_calls(h: stream.h) == 0 { return reply }
+        let count = openai.tool_count(h: stream.h)
+        if count != 1 || input.tools == "" || round == 4 {
+            let failure = chat_error("未执行工具：请求无效或已达到本轮上限。")
+            return failure
+        }
+        let name = openai.tool_name(h: stream.h, i: 0)
+        let args = openai.tool_args(h: stream.h, i: 0)
+        let target = tool_target(name: name, args: args)
+        let short = short_tool_target(path: target)
+        var title = name
+        if short != "" { title = "${name} · ${short}" }
+        if is_current(snapshot: stream.snapshot, serial: stream.serial) == false { let stopped = chat_error("已停止。") return stopped }
+        ui.state_set(value: workbench_state.ActiveToolPatch { active_tool: "执行中 · ${title}" })
+        let started = time.now()
+        let answer = run_tool(stream: stream, name: name, args: args, cfg: cfg)
+        let elapsed = time.now() - started
+        if is_current(snapshot: stream.snapshot, serial: stream.serial) == false {
+            let stopped = chat_error("已停止。")
+            return stopped
+        }
+        // Publish an immutable UI snapshot. This separate display record never
+        // enters the model request; the protocol result below remains unchanged.
+        let next_trace = workbench_state.empty_messages()
+        var copied = true
+        for item in trace {
+            if list.push(next_trace, item) == false { copied = false break }
+        }
+        var status = "已返回"
+        if text.starts_with(s: answer, prefix: "ERROR") { status = "失败" }
+        let card = workbench_state.Message { role: "TOOL", body: answer, wire: "${title} · ${status} · ${elapsed} ms",
+            reasoning: target, thought_open: false, skip_in_context: true, is_tool: true, markdown_blocks: chat_markdown.empty() }
+        if copied && list.push(next_trace, card) {
+            trace = next_trace
+            ui.state_set(value: workbench_state.ToolTracePatch { active_tool: "", tool_trace: trace })
+        } else { ui.state_set(value: workbench_state.ActiveToolPatch { active_tool: "" }) }
+        let calls = openai.assistant_tool_calls_json(h: stream.h)
+        let result = openai.tool_result_json(h: stream.h, i: 0, text: answer)
+        if workbench_audit.record(path: stream.audit, event: "tool_result", serial: stream.serial, payload: result) == false {
+            let failure = chat_error("工具结果日志写入失败；本次记录不完整。") return failure
+        }
+        if calls == "" || result == "" {
+            let failure = chat_error("无法装载工具返回。")
+            return failure
+        }
+        var exchange = "${calls},${result}"
+        if plan.exchange != "" { exchange = "${plan.exchange},${exchange}" }
+        plan = local_chat.Input { ..plan, exchange: exchange }
+        round = round + 1
+    }
+    let failure = chat_error("已到读取轮次上限。")
+    return failure
+}
+
+fn remote_session(cfg: string, key: string) -> Result<i64, string> {
+    let host = config.get(raw: cfg, key: "host=")
+    if key == "" || key == "sk-REPLACE_ME" || host == "" {
+        return err("请在设置中填写模型、主机和 API 密钥并保存。")
+    }
+    let route = config.get_i64(raw: cfg, key: "route=", fallback: 3)
+    let port = config.get_i64(raw: cfg, key: "port=", fallback: 443)
+    if (route != 1 && route != 3) || port < 1 || port > 65535 { return err("模型配置的 route 或 port 无效。") }
+    let h = openai.new(api_key: key, host: host)
+    if h == 0 { return err("无法创建模型会话，请检查配置。") }
+    if route == 1 { openai.set_route(h: h, route: 1, address: 16777343, port: port) }
+    if route == 3 { openai.set_port(h: h, port: port) }
+    return ok(h)
+}
+
+fn probe_models(cfg: string, key: string) -> string {
+    let f = workbench_models.read(raw: cfg)
+    var h = 0
+    if f.local {
+        h = openai.new(api_key: "-", host: "127.0.0.1")
+        let port = config.get_i64(raw: cfg, key: "port=", fallback: 18775)
+        if h == 0 || openai.set_loopback(h: h, port: port) != 0 {
+            if h != 0 { openai.free(h: h) }
+            return "请检查本机端口"
+        }
+    } else {
+        match remote_session(cfg: cfg, key: key) {
+            ok(session) => { h = session }
+            err(reason) => { return reason }
+        }
+    }
+    let out = mem.alloc(size: 65536, flags: 3)
+    if out == 0 { openai.free(h: h) return "无法分配模型列表缓冲区" }
+    let status = openai.list_models(h: h, out: out, capacity: 65536)
+    let n = openai.models_size(h: h)
+    openai.free(h: h)
+    var note = "模型列表请求失败（${status}）"
+    if status == 401 || status == 403 { note = "连接成功，请检查 API 密钥或权限" }
+    if status == 200 {
+        note = "已连接"
+        var i = 0
+        while i < 12 {
+            let path = "data.${i}.id"
+            match json.get_str(addr: out, len: n, path: path) {
+                ok(id) => { if text.len(id) <= 128 { note = "${note}  ·  ${id}" } }
+                err(e) => { break }
+            }
+            i = i + 1
+        }
+    }
+    mem.free(addr: out, size: 65536)
+    return note
+}
+
+fn run_chat(call: ChatCall, cfg: string, h: i64, problem: string) -> workbench_state.ReplyUpdate {
+    if cfg == "" || config.get(raw: cfg, key: "provider=") == "qwen4_local" {
+        let local = run_local(call: call, cfg: cfg)
+        return local
+    }
+    if call.image != "" {
+        let failure = chat_error("图片只发送给本机 Qwen4；远程模型配置不会收到图片。")
+        return failure
+    }
+    if h == 0 { let failure = chat_error(problem) return failure }
+    openai.reset_messages(h: h)
+    openai.set_model(h: h, model: config.get(raw: cfg, key: "model="))
+    let system = config.get(raw: cfg, key: "system=")
+    if system != "" { openai.set_system(h: h, text: system) }
+    let out = mem.alloc(size: CHAT_OUT_CAP, flags: 3)
+    if out == 0 {
+        openai.clear_outputs(h: h)
+        let failure = chat_error("无法分配回复缓冲区。") return failure
+    }
+    openai.set_output(h: h, out: out, cap: CHAT_OUT_CAP)
+    let profile = workbench_models.read(raw: cfg)
+    let deepseek = workbench_models.is_deepseek(f: profile)
+    var reasoning = 0
+    if deepseek && call.thinking != 0 {
+        reasoning = mem.alloc(size: CHAT_OUT_CAP, flags: 3)
+        if reasoning == 0 {
+            openai.clear_outputs(h: h)
+            mem.free(addr: out, size: CHAT_OUT_CAP)
+            let failure = chat_error("无法分配思考缓冲区。")
+            return failure
+        }
+        openai.set_reasoning_output(h: h, out: reasoning, cap: CHAT_OUT_CAP)
+    }
+    var started = 0 - 1
+    if chat_frames.replay(h: h, frames: call.frames) {
+        if deepseek {
+            started = openai.chat_stream_begin_deepseek(h: h, prompt: "", effort: workbench_models.effort(level: call.thinking))
+        } else {
+            started = openai.chat_stream_begin(h: h, prompt: "")
+        }
+    }
+    if started != 0 {
+        openai.clear_outputs(h: h)
+        if reasoning != 0 { mem.free(addr: reasoning, size: CHAT_OUT_CAP) }
+        mem.free(addr: out, size: CHAT_OUT_CAP)
+        let failure = chat_error("无法装载模型会话。")
+        return failure
+    }
+    let stream = StreamCall { audit: "", tool_job: 0, h: h, out: out, snapshot: call.snapshot, serial: call.serial, show: true, local: false, reasoning: reasoning }
+    let result = pump(call: stream)
+    openai.clear_outputs(h: h)
+    if reasoning != 0 { mem.free(addr: reasoning, size: CHAT_OUT_CAP) }
+    mem.free(addr: out, size: CHAT_OUT_CAP)
+    return result
+}
+
+fn pick_attachment_file() -> i64 {
+    let cap = 16384
+    let out = mem.alloc(size: cap, flags: 3)
+    if out == 0 {
+        ui.state_set(value: workbench_state.PickerError { picking: 0, status: "无法分配文件选择缓冲区。" })
+        return 1
+    }
+    let n = ui.pick_file_into(out: out, cap: cap)
+    if n > 0 {
+        let selected = text.substr(text.from_address(addr: out, len: n), 0, n)
+        let result = attachment.load(path: selected)
+        if result.error != "" {
+            ui.state_set(value: workbench_state.PickerError { picking: 0, status: result.error })
+        } else {
+            ui.state_set(value: workbench_state.PickerAttachment { picking: 0, file_name: result.file_name, file_label: result.file_label,
+                file_content: result.file_content, status: "附件已选定，点击发送才会传输。" })
+        }
+    } else {
+        if n == 0 { ui.state_set(value: workbench_state.PickerReady { picking: 0 }) }
+        else { ui.state_set(value: workbench_state.PickerError { picking: 0, status: "无法打开文件选择窗口。" }) }
+    }
+    mem.free(addr: out, size: cap)
+    return 0
+}
+
+fn publish(cfg: string, key: string, note: string) -> i64 {
+    let f = workbench_models.read(raw: cfg)
+    let mode = config.get_i64(raw: cfg, key: "agent_tools=", fallback: 0)
+    var message = note
+    if f.local == false {
+        if key == "" { message = "${note} · 请填写密钥" }
+        else { message = "${note} · 已配置密钥" }
+    }
+    var active = f.model
+    if f.local && (mode == 1 || mode == 2) { active = "${active} · 工具开启" }
+    ui.state_set(value: workbench_state.ModelProfile { deepseek: workbench_models.is_deepseek(f: f), local_model: f.local, auto_tools: f.local && (mode == 1 || mode == 2),
+        edit_local: f.local, edit_key: key, reveal_key: false, edit_model: f.model, edit_host: f.host, edit_port: f.port, edit_system: f.system,
+        active_model: active, settings_job: 0, settings_note: message })
+    return 0
+}
+
+fn form(snapshot: i64) -> workbench_models.Form {
+    return workbench_models.Form { local: mem.read_i64_fast(snapshot + workbench_state.offset_edit_local(), 8) != 0,
+        model: workbench_state.borrow(snapshot: snapshot, offset: workbench_state.offset_edit_model()),
+        port: workbench_state.borrow(snapshot: snapshot, offset: workbench_state.offset_edit_port()),
+        host: workbench_state.borrow(snapshot: snapshot, offset: workbench_state.offset_edit_host()),
+        system: workbench_state.borrow(snapshot: snapshot, offset: workbench_state.offset_edit_system()) }
+}
+
+fn receive_model(p: i64) -> bool {
+    let n = mem.read_i64_fast(p + 24, 8)
+    let port = mem.read_i64_fast(p + 16, 8)
+    if n < 1 || n > 128 || time.now() >= mem.read_i64_fast(p + 8, 8) { return false }
+    let model = text.concat(text.from_address(addr: p + 32, len: n), "")
+    if workbench_mcp.valid(model, port) == false { return false }
+    return workbench_mcp.apply(model: model, port: port)
+}
+
+
+fn own(s: string) -> string {
+    let n = text.len(s)
+    if n <= 0 { return "" }
+    return text.substr(s, 0, n)
+}
+fn snap_str(snapshot: i64, off: i64) -> string { return own(workbench_state.borrow(snapshot: snapshot, offset: off)) }
+fn snap_bool(snapshot: i64, off: i64) -> bool { return mem.read_u8(snapshot + off, 1) != 0 }
+
+fn browser_error(reason: string, status: string) -> workbench_state.ReplyUpdate {
+    return workbench_state.ReplyUpdate { busy: 0, response: reason, status: status, action: "发送", reply_ok: false,
+        markdown_blocks: chat_markdown.empty(), markdown_tail_kind: 0, markdown_tail_body: "" }
+}
+
+fn json_text(raw: string, path: string) -> string {
+    match json.get_str(addr: text.addr(raw), len: text.len(raw), path: path) {
+        ok(v) => { return v }
+        err(e) => {}
+    }
+    return ""
+}
+
+pub fn run(snapshot: i64, tool_job: i64, coach_job: i64, browser_job: i64) -> i64 {
+    let path = config.path()
+    let base = config.raw()
+    var cfg = workbench_models.load(base: base, path: path)
+    var active = workbench_models.read(raw: cfg)
+    var key = workbench_models.key_for(base: cfg, f: active)
+    let span = workbench_state.snapshot_size()
+    let busy_off = workbench_state.offset_busy()
+    let serial_off = workbench_state.offset_serial()
+    let request_off = workbench_state.offset_request_history()
+    let pick_off = workbench_state.offset_picking()
+    let draft_off = workbench_state.offset_draft()
+    let retry_off = workbench_state.offset_retry_draft()
+    var last = 0
+    var profile_ready = false
+    var remote = 0
+    var idle_until = 0
+    var inbox = 0
+    var ticket = 0
+    var expires = 0
+    var submitted = false
+    var phase = 0
+    var discovery = 0
+    let supported = mcp.enabled()
+    var mcp_on = false
+    var preference_ready = false
+    var discovery_requested = false
+    var browser_ready = false
+    var coach_seen = false
+    loop {
+        if remote != 0 && time.now() >= idle_until {
+            openai.free(h: remote)
+            remote = 0
+        }
+        if profile_ready == false && ui.state_get_into(out: snapshot, cap: span) > 0 {
+            publish(cfg: cfg, key: key, note: "当前设置")
+            profile_ready = true
+        }
+        if ui.state_get_into(out: snapshot, cap: span) > 0 {
+            if preference_ready == false {
+                if supported { mcp_on = mcp.preference_load(path: "${path}.mcp") }
+                ui.state_set(value: workbench_state.MCPPreference { mcp_available: supported, mcp_on: mcp_on, mcp_pending: false, mcp_note: "" })
+                preference_ready = true
+            }
+            if browser_ready == false {
+                let ok_browser = workbench_browser_job.available()
+                var bnote = "未找到 Node 或 Browser MCP；请确认已安装 Browser MCP 扩展。"
+                if ok_browser { bnote = "Browser MCP 已就绪；无需配置，直接切换到 ChatGPT 对话。" }
+                ui.state_set(value: workbench_state.BrowserProfile {
+                    browser_enabled: ok_browser,
+                    browser_mode: snap_bool(snapshot: snapshot, off: workbench_state.offset_browser_mode()),
+                    browser_agent: "chatgpt.com",
+                    browser_note: bnote,
+                    browser_result: snap_str(snapshot: snapshot, off: workbench_state.offset_browser_result()),
+                    browser_url: snap_str(snapshot: snapshot, off: workbench_state.offset_browser_url()),
+                    browser_task: snap_str(snapshot: snapshot, off: workbench_state.offset_browser_task()),
+                    browser_tab: snap_str(snapshot: snapshot, off: workbench_state.offset_browser_tab())
+                })
+                browser_ready = true
+            }
+            if supported && mem.read_u8(snapshot + workbench_state.offset_mcp_pending(), 1) != 0 {
+                let requested = mem.read_u8(snapshot + workbench_state.offset_mcp_on(), 1) != 0
+                var note = "MCP 已关闭"
+                if mcp.preference_save(path: "${path}.mcp", enabled: requested) {
+                    mcp_on = requested
+                    if mcp_on { note = "MCP 已开启 · 本机调用仍需授权" }
+                } else {
+                    note = "MCP 设置保存失败"
+                    if requested == false {
+                        mcp_on = false
+                        note = "MCP 已关闭 · 设置保存失败"
+                    }
+                }
+                ui.state_set(value: workbench_state.MCPPreference { mcp_available: supported, mcp_on: mcp_on, mcp_pending: false, mcp_note: note })
+            }
+            if mcp_on && discovery_requested == false && discovery == 0 {
+                discovery = mcp.discovery_start()
+                discovery_requested = true
+            }
+            if mcp_on == false && discovery_requested {
+                mcp.discovery_stop(discovery)
+                discovery_requested = false
+            }
+            let job = mem.read_i64_fast(snapshot + workbench_state.offset_settings_job(), 8)
+            if inbox != 0 && (job != 5 || time.now() >= expires || phase < 0 || (supported && mcp_on == false)) {
+                if mcp.enabled() {
+                    mcp.close(inbox)
+                } else {
+                    var ack = 2
+                    if submitted && job == 0 {
+                        let n = mem.read_i64_fast(inbox + 24, 8)
+                        let port = mem.read_i64_fast(inbox + 16, 8)
+                        if n > 0 && n <= 128 {
+                            if workbench_mcp.matches(snapshot: snapshot, model: text.from_address(addr: inbox + 32, len: n), port: port) { ack = 1 }
+                        }
+                    }
+                    mem.write_i64_fast(addr: inbox + 160, len: 8, value: ack)
+                    workbench_mcp.close_ticket(ticket)
+                    workbench_mcp.close(inbox)
+                }
+                inbox = 0
+                ticket = 0
+                submitted = false
+                if job == 5 { ui.state_set(value: workbench_state.SettingsResult { settings_job: 0, settings_note: "MCP 授权已结束" }) }
+            } else {
+                if job == 5 && inbox == 0 && (supported == false || mcp_on) {
+                    let window = process.id()
+                    expires = time.now() + 120000
+                    phase = 0
+                    if mcp.enabled() {
+                        inbox = mcp.open(window, expires)
+                    } else {
+                        inbox = workbench_mcp.open(window)
+                        if inbox != 0 {
+                            mem.write_i64_fast(addr: inbox, len: 8, value: 0)
+                            mem.write_i64_fast(addr: inbox + 160, len: 8, value: 0)
+                            ticket = workbench_mcp.ticket(window, 1)
+                            if ticket == 0 { workbench_mcp.close(inbox) inbox = 0 }
+                        }
+                    }
+                    if inbox == 0 {
+                        ui.state_set(value: workbench_state.SettingsResult { settings_job: 0, settings_note: "无法开启 MCP 填写" })
+                    } else {
+                        ui.state_set(value: workbench_state.SettingsResult { settings_job: 5, settings_note: "MCP 窗口编号 ${window} · 2 分钟内有效" })
+                    }
+                }
+                if inbox != 0 && submitted == false {
+                    if mcp.enabled() {
+                        phase = mcp.poll(inbox, phase)
+                    } else {
+                        if mem.read_i64_fast(inbox, 8) == 1 {
+                            submitted = receive_model(inbox)
+                            if submitted == false { ui.state_set(value: workbench_state.SettingsResult { settings_job: 0, settings_note: "MCP 参数无效或已超时" }) }
+                        }
+                    }
+                }
+            }
+            let coach_request = mem.read_i64_fast(snapshot + workbench_state.offset_coach_job(), 8)
+            if coach_request == 0 { coach_seen = false }
+            if coach_request == 1 && coach_seen == false && job == 0 &&
+                mem.read_i64_fast(snapshot + busy_off, 8) == 0 {
+                let ctask = snap_str(snapshot: snapshot, off: workbench_state.offset_coach_task())
+                let csource = snap_str(snapshot: snapshot, off: workbench_state.offset_coach_source())
+                let cexpected = snap_str(snapshot: snapshot, off: workbench_state.offset_coach_expected())
+                let cuse = snap_bool(snapshot: snapshot, off: workbench_state.offset_coach_use_mcp())
+                if text.trim(ctask) == "" || text.trim(csource) == "" {
+                    ui.state_set(value: workbench_state.CoachPatch { coach_job: 0, coach_note: "请填写任务文件和导师/方案路径", coach_output: "" })
+                } else {
+                    if workbench_coach_job.start(job: coach_job, task: ctask, source: csource, expected: cexpected, use_mcp: cuse) == false {
+                        ui.state_set(value: workbench_state.CoachPatch { coach_job: 0, coach_note: "无法启动导师任务", coach_output: "" })
+                    } else {
+                        coach_seen = true
+                        ui.state_set(value: workbench_state.CoachPatch { coach_job: 1, coach_note: "导师指导运行中…", coach_output: "" })
+                        var cancelled = false
+                        while workbench_coach_job.done(job: coach_job) == false {
+                            if ui.state_get_into(out: snapshot, cap: span) > 0 &&
+                                mem.read_i64_fast(snapshot + workbench_state.offset_coach_job(), 8) == 0 && cancelled == false {
+                                workbench_coach_job.stop(job: coach_job)
+                                cancelled = true
+                            }
+                            time.sleep(ms: 50)
+                        }
+                        let output = workbench_coach_job.finish(job: coach_job)
+                        var note = "导师指导完成"
+                        if cancelled { note = "导师指导已停止" }
+                        if text.starts_with(s: output, prefix: "coach:") { note = "导师指导未通过或已停止" }
+                        ui.state_set(value: workbench_state.CoachPatch { coach_job: 0, coach_note: note, coach_output: output })
+                    }
+                }
+            }
+            if job == 2 { publish(cfg: cfg, key: key, note: "已还原当前设置") }
+            if job == 4 {
+                let draft = form(snapshot: snapshot)
+                var info = "请先保存修改"
+                if workbench_state.borrow(snapshot: snapshot, offset: workbench_state.offset_edit_key()) == key && workbench_models.encode(f: active) == workbench_models.encode(f: draft) {
+                    info = probe_models(cfg: cfg, key: key)
+                }
+                ui.state_set(value: workbench_state.SettingsResult { settings_job: 0, settings_note: info })
+            }
+            if job == 1 {
+                let draft = form(snapshot: snapshot)
+                let entered = workbench_state.borrow(snapshot: snapshot, offset: workbench_state.offset_edit_key())
+                let problem = workbench_models.save(f: draft, key: entered, path: path)
+                if problem == "" {
+                    if remote != 0 { openai.free(h: remote) remote = 0 }
+                    let saved = workbench_models.settings(f: draft, key: entered)
+                    cfg = "${saved}${base}"
+                    active = workbench_models.read(raw: cfg)
+                    key = workbench_models.key_for(base: cfg, f: active)
+                    publish(cfg: cfg, key: key, note: "已保存，下次发送生效")
+                }
+                if problem != "" { ui.state_set(value: workbench_state.SettingsResult { settings_job: 0, settings_note: problem }) }
+            }
+        }
+        if ui.state_get_into(out: snapshot, cap: span) > 0 && mem.read_i64_fast(snapshot + pick_off, 8) == 1 {
+            pick_attachment_file()
+        }
+        if ui.state_get_into(out: snapshot, cap: span) > 0 && mem.read_i64_fast(snapshot + busy_off, 8) == 1 {
+            let serial = mem.read_i64_fast(snapshot + serial_off, 8)
+            if serial != last {
+                last = serial
+                let browser_request = snap_bool(snapshot: snapshot, off: workbench_state.offset_browser_mode())
+                if browser_request {
+                    let message = snap_str(snapshot: snapshot, off: workbench_state.offset_browser_message())
+                    let retry = snap_str(snapshot: snapshot, off: workbench_state.offset_retry_draft())
+                    var task = snap_str(snapshot: snapshot, off: workbench_state.offset_browser_task())
+                    if task == "" {
+                        task = text.concat(a: text.concat(a: "tzgui-", b: text.from_i64(v: process.id())), b: text.concat(a: "-", b: text.from_i64(v: time.now())))
+                    }
+                    let start_url = snap_str(snapshot: snapshot, off: workbench_state.offset_browser_url())
+                    let start_tab = snap_str(snapshot: snapshot, off: workbench_state.offset_browser_tab())
+                    var out_status = "no_send"
+                    var out_reply = ""
+                    var out_url = start_url
+                    var out_tab = start_tab
+                    var out_task = task
+                    var out_reason = ""
+                    var result = browser_error(reason: "ChatGPT 请求失败（未自动重试）", status: "ChatGPT 请求失败")
+                    let ready_browser = snap_bool(snapshot: snapshot, off: workbench_state.offset_browser_enabled())
+                    if ready_browser == false {
+                        out_reason = "未找到 Node 或 Browser MCP；请确认已安装 Browser MCP 扩展。"
+                        result = browser_error(reason: out_reason, status: "ChatGPT 未就绪")
+                    } else {
+                        ui.state_set(value: workbench_state.StatusPatch { status: "正在等待 ChatGPT 回复…" })
+                        let bnode = workbench_browser_job.find_node()
+                        let bentry = workbench_browser_job.find_entry()
+                        if workbench_browser_job.start(job: browser_job, message: message, task: task, url: start_url, tab: start_tab, node: bnode, entry: bentry) == false {
+                            out_reason = "无法启动浏览器任务。"
+                            result = browser_error(reason: out_reason, status: "ChatGPT 请求失败")
+                        } else {
+                            while workbench_browser_job.done(job: browser_job) == false {
+                                if ui.state_get_into(out: snapshot, cap: span) <= 0 ||
+                                    mem.read_i64_fast(snapshot + busy_off, 8) == 0 ||
+                                    mem.read_i64_fast(snapshot + serial_off, 8) != serial {
+                                    workbench_browser_job.stop(job: browser_job)
+                                }
+                                time.sleep(ms: 50)
+                            }
+                            let raw = workbench_browser_job.finish(job: browser_job)
+                            out_status = json_text(raw: raw, path: "status")
+                            out_reply = json_text(raw: raw, path: "reply")
+                            let ru = json_text(raw: raw, path: "url")
+                            let rt = json_text(raw: raw, path: "tab")
+                            let rk = json_text(raw: raw, path: "task")
+                            out_reason = json_text(raw: raw, path: "reason")
+                            if ru != "" { out_url = ru }
+                            if rt != "" { out_tab = rt }
+                            if rk != "" { out_task = rk }
+                            if out_status == "ok" && out_reply != "" {
+                                var markdown = chat_markdown.begin()
+                                markdown = chat_markdown.advance(previous: markdown, raw: out_reply, final: true)
+                                var blocks = markdown.blocks
+                                if markdown.failed { blocks = chat_markdown.empty() }
+                                result = workbench_state.ReplyUpdate { busy: 0, response: out_reply,
+                                    markdown_blocks: blocks, status: "ChatGPT 回复已收到", action: "发送", reply_ok: true,
+                                    markdown_tail_kind: 0, markdown_tail_body: "" }
+                                out_reason = ""
+                            } else {
+                                if out_reason == "" { out_reason = "ChatGPT 回复不完整" }
+                                var st = "回复未完成"
+                                if out_status == "no_send" { st = "未发送" }
+                                if out_status == "send_uncertain" { st = "发送结果不确定" }
+                                let shown = "${out_reason}（未自动重试）"
+                                result = browser_error(reason: shown, status: st)
+                                out_reason = shown
+                            }
+                        }
+                    }
+                    if ui.state_get_into(out: snapshot, cap: span) > 0 {
+                        if mem.read_i64_fast(snapshot + busy_off, 8) == 1 && mem.read_i64_fast(snapshot + serial_off, 8) == serial {
+                            var bnote = "已收到 ChatGPT 回复"
+                            if out_status != "ok" { bnote = out_reason }
+                            ui.state_set(value: workbench_state.BrowserResultPatch { browser_task: out_task, browser_url: out_url, browser_tab: out_tab,
+                                browser_note: bnote, browser_result: out_reason })
+                            if out_status == "no_send" && retry != "" {
+                                if mem.read_i64_fast(snapshot + draft_off + 8, 8) == 0 {
+                                    ui.state_set(value: workbench_state.DraftPatch { draft: retry })
+                                }
+                            }
+                            ui.state_set(value: workbench_state.ReplyUpdate { busy: result.busy, response: result.response,
+                                status: result.status, action: result.action, reply_ok: result.reply_ok,
+                                markdown_blocks: result.markdown_blocks, markdown_tail_kind: result.markdown_tail_kind,
+                                markdown_tail_body: result.markdown_tail_body })
+                        }
+                    }
+                    continue
+                }
+                let addr = mem.read_i64_fast(snapshot + request_off, 8)
+                let len = mem.read_i64_fast(snapshot + request_off + 8, 8)
+                let frames = text.substr(text.from_address(addr: addr, len: len), 0, len)
+                var image = ""
+                if attachment.image_path(name: workbench_state.borrow(snapshot: snapshot, offset: workbench_state.offset_file_name())) {
+                    let data = workbench_state.borrow(snapshot: snapshot, offset: workbench_state.offset_file_content())
+                    image = text.substr(data, 0, text.len(data))
+                }
+                var thinking = mem.read_i64_fast(snapshot + workbench_state.offset_thinking(), 8)
+                if workbench_models.is_deepseek(f: active) {
+                    thinking = mem.read_i64_fast(snapshot + workbench_state.offset_deepseek_level(), 8)
+                }
+                let call = ChatCall { tool_job: tool_job, thinking: thinking, frames: frames, image: image, snapshot: snapshot, serial: serial }
+                var problem = ""
+                if remote == 0 && active.local == false && call.image == "" {
+                    match remote_session(cfg: cfg, key: key) {
+                        ok(session) => {
+                            remote = session
+                            openai.set_keep_alive(h: remote, enabled: true)
+                        }
+                        err(reason) => { problem = reason }
+                    }
+                }
+                let result = run_chat(call: call, cfg: cfg, h: remote, problem: problem)
+                if remote != 0 {
+                    if result.reply_ok { idle_until = time.now() + 30000 }
+                    else { openai.free(h: remote) remote = 0 }
+                }
+                if ui.state_get_into(out: snapshot, cap: span) > 0 {
+                    if mem.read_i64_fast(snapshot + busy_off, 8) == 1 && mem.read_i64_fast(snapshot + serial_off, 8) == serial {
+                        if result.reply_ok {
+                            ui.state_set(value: workbench_state.PickerAttachment { picking: 0, file_name: "", file_label: "", file_content: "", status: result.status })
+                        } else {
+                            if mem.read_i64_fast(snapshot + draft_off + 8, 8) == 0 {
+                                let addr_retry = mem.read_i64_fast(snapshot + retry_off, 8)
+                                let len_retry = mem.read_i64_fast(snapshot + retry_off + 8, 8)
+                                if len_retry > 0 {
+                                    ui.state_set(value: workbench_state.DraftPatch { draft: text.from_address(addr: addr_retry, len: len_retry) })
+                                }
+                            }
+                        }
+                        ui.state_set(value: workbench_state.ReplyUpdate { busy: result.busy, response: result.response,
+                            status: result.status, action: result.action, reply_ok: result.reply_ok, markdown_blocks: result.markdown_blocks, markdown_tail_kind: result.markdown_tail_kind, markdown_tail_body: result.markdown_tail_body })
+                    }
+                }
+            }
+        }
+        discovery = mcp.discovery_poll(discovery)
+        time.sleep(ms: 30)
+    }
+    return 0
+}

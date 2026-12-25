@@ -1,0 +1,123 @@
+// One local form fill per user grant. The worker owns the receiving view.
+// 0 = ready flag, 8 = deadline, 16 = port, 24 = byte length, 32..159 = model.
+// Only the producer writes the request. The receiver answers at offset 160.
+import std.ipc
+import std.mem
+import std.text
+import std.time
+import workbench_models
+import workbench_state
+import std.process
+import std.ui
+
+const SIZE = 168
+
+fn name(window: i64) -> string { return "tz.workbench.form.v1.${window}" }
+
+pub fn open(window: i64) -> i64 {
+    match ipc.shm_open(name(window), SIZE) {
+        ok(p) => { return p }
+        err(e) => { return 0 }
+    }
+}
+
+pub fn close(p: i64) -> i64 {
+    match ipc.shm_close(p, SIZE) { ok(n) => { return 1 } err(e) => { return 0 } }
+}
+
+pub fn ticket(window: i64, initial: i64) -> i64 {
+    let channel = name(window)
+    match ipc.sem_open("${channel}.once", initial) {
+        ok(h) => { return h }
+        err(e) => { return 0 }
+    }
+}
+
+pub fn close_ticket(h: i64) -> i64 {
+    match ipc.sem_close(h) { ok(n) => { return 1 } err(e) => { return 0 } }
+}
+
+pub fn valid(model: string, port: i64) -> bool {
+    if port < 1 || port > 65535 { return false }
+    let f = workbench_models.Form { local: true, host: "", port: "${port}", model: model, system: "" }
+    return workbench_models.validate(f) == ""
+}
+
+fn submit(p: i64, model: string, port: i64) -> bool {
+    if mem.read_i64_fast(p, 8) != 0 { return false }
+    let n = text.len(model)
+    mem.copy(dst: p + 32, src: text.addr(model), len: n)
+    mem.write_i64_fast(addr: p + 24, len: 8, value: n)
+    mem.write_i64_fast(addr: p + 16, len: 8, value: port)
+    let end = time.now() + 3000
+    mem.write_i64_fast(addr: p + 8, len: 8, value: end)
+    mem.write_i64_fast(addr: p, len: 8, value: 1)
+    while time.now() < end {
+        let response = mem.read_i64_fast(p + 160, 8)
+        if response != 0 { return response == 1 }
+        time.sleep(ms: 30)
+    }
+    return false
+}
+
+pub fn fill(window: i64, model: string, port: i64) -> bool {
+    if window < 1 || window > 4294967295 || valid(model, port) == false { return false }
+    let h = ticket(window, 0)
+    if h == 0 { return false }
+    var applied = false
+    match ipc.sem_wait(h, 0) {
+        ok(_) => {
+            let p = open(window)
+            if p != 0 {
+                applied = submit(p: p, model: model, port: port)
+                close(p)
+            }
+        }
+        err(e) => {}
+    }
+    close_ticket(h)
+    return applied
+}
+
+// Same typed UI patch path as the settings loader. Never write the active
+// profile, persisted configuration or model connection from an MCP request.
+struct LocalDraft {
+    edit_local: bool edit_model: string edit_host: string edit_port: string
+    edit_key: string reveal_key: bool
+    settings_note: string settings_job: i64
+}
+
+pub fn apply(model: string, port: i64) -> bool {
+    ui.state_set(value: LocalDraft { edit_local: true, edit_model: model, edit_host: "", edit_port: "${port}",
+        edit_key: "", reveal_key: false,
+        settings_note: "MCP 已填写 · 尚未保存，请核对后应用", settings_job: 0 })
+    return true
+}
+
+pub fn matches(snapshot: i64, model: string, port: i64) -> bool {
+    return mem.read_i64_fast(snapshot + workbench_state.offset_edit_local(), 8) != 0 &&
+        workbench_state.borrow(snapshot: snapshot, offset: workbench_state.offset_edit_model()) == model &&
+        workbench_state.borrow(snapshot: snapshot, offset: workbench_state.offset_edit_port()) == "${port}"
+}
+
+// Called on the existing settings worker, never on the window thread.
+pub fn configure(window: i64, host: string, port: i64, model: string) -> bool {
+    if window != process.id() || host != "127.0.0.1" || valid(model, port) == false { return false }
+    let span = workbench_state.snapshot_size()
+    let snapshot = mem.alloc(size: span, flags: 3)
+    if snapshot == 0 { return false }
+    var confirmed = false
+    if ui.state_get_into(out: snapshot, cap: span) > 0 && mem.read_i64_fast(snapshot + workbench_state.offset_settings_job(), 8) == 5 {
+        apply(model: model, port: port)
+        let end = time.now() + 1000
+        while time.now() < end {
+            time.sleep(ms: 15)
+            if ui.state_get_into(out: snapshot, cap: span) > 0 && mem.read_i64_fast(snapshot + workbench_state.offset_settings_job(), 8) == 0 {
+                confirmed = matches(snapshot: snapshot, model: model, port: port)
+                break
+            }
+        }
+    }
+    mem.free(addr: snapshot, size: span)
+    return confirmed
+}

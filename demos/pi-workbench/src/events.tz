@@ -1,0 +1,14 @@
+// events.tz — UI events shared by the tzcli view and its component modules.
+pub enum Event {
+    changed(string)
+    send
+    toggle_left
+    toggle_right
+    tab_contract
+    tab_visor
+    tab_context
+    contract_1
+    contract_2
+    contract_3
+    contract_4
+}

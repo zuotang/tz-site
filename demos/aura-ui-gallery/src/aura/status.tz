@@ -1,0 +1,152 @@
+// AURA status: tones, badges, progress, ring, frame spinner, skeleton and
+// empty state. Continuous CSS keyframes (spin/shimmer/dash) are not part of
+// TZ UI; spinner takes a host-owned frame index and skeleton stays static.
+import std.ui
+import std.controls
+import aura.tokens as tokens
+
+pub pure fn badge(label: string, tone: i64) -> View {
+    return ui.stack(width: Size.auto, height: Size.fixed(24.0), children: [
+        ui.if(condition: tone <= 0 || tone > 4, child: pill(label: label,
+            bg: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)),
+            line: ui.rgb(r: 207, g: 224, b: 253, dark: ui.rgb(r: 41, g: 67, b: 109)),
+            ink: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 149, g: 190, b: 255)),
+            dot: true)),
+        ui.if(condition: tone == 1, child: pill(label: label,
+            bg: ui.rgb(r: 232, g: 248, b: 242, dark: ui.rgb(r: 22, g: 48, b: 55)),
+            line: ui.rgb(r: 175, g: 232, b: 213, dark: ui.rgb(r: 29, g: 84, b: 77)),
+            ink: ui.rgb(r: 6, g: 125, b: 88, dark: ui.rgb(r: 110, g: 231, b: 183)),
+            dot: true)),
+        ui.if(condition: tone == 2, child: pill(label: label,
+            bg: ui.rgb(r: 254, g: 246, b: 226, dark: ui.rgb(r: 45, g: 45, b: 42)),
+            line: ui.rgb(r: 250, g: 224, b: 166, dark: ui.rgb(r: 91, g: 78, b: 40)),
+            ink: ui.rgb(r: 161, g: 98, b: 7, dark: ui.rgb(r: 253, g: 224, b: 138)),
+            dot: true)),
+        ui.if(condition: tone == 3, child: pill(label: label,
+            bg: ui.rgb(r: 254, g: 236, b: 236, dark: ui.rgb(r: 45, g: 36, b: 50)),
+            line: ui.rgb(r: 250, g: 190, b: 190, dark: ui.rgb(r: 90, g: 53, b: 65)),
+            ink: ui.rgb(r: 185, g: 28, b: 28, dark: ui.rgb(r: 254, g: 178, b: 178)),
+            dot: true)),
+        ui.if(condition: tone == 4, child: pill(label: label,
+            bg: ui.rgb(r: 244, g: 246, b: 250, dark: ui.rgb(r: 13, g: 20, b: 32)),
+            line: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)), ink: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)), dot: false))
+    ])
+}
+
+// Color parameters are supplied as literals by badge branches; TZ resolves
+// fixed colors at scene lowering. It takes a Color only inside the View.
+pub pure fn pill(label: string, bg: Color, line: Color, ink: Color, dot: bool) -> View {
+    return ui.box(width: Size.auto, height: Size.fixed(24.0), radius: 12.0, border_width: 1.0,
+        background: bg, border: line, padding: ui.insets_lr(11.0, 11.0),
+        child: ui.row(width: Size.auto, height: Size.fill, gap: 5.0, align: Align.center, children: [
+            ui.if(condition: dot, child: ui.box(width: Size.fixed(5.0), height: Size.fixed(5.0), radius: 3.0,
+                border_width: 0.0, background: ink, child: ui.text(value: ""))),
+            ui.text(value: label, width: Size.auto, height: Size.fill, align: Align.center,
+                style: TextStyle { size: 11.5, weight: FontWeight.semibold, color: ink })
+        ]))
+}
+
+// Progress bar with the reference's accent→purple linear-gradient fill, built
+// on the new ui.box gradient primitive (background_percent grows the fill).
+pub pure fn progress(percent: i64) -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(7.0), radius: 4.0, border_width: 0.0,
+        background: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+        child: ui.box(width: Size.fill, height: Size.fill, radius: 4.0, border_width: 0.0,
+            background: ui.rgb(r: 59, g: 130, b: 246), gradient_color: ui.rgb(r: 139, g: 92, b: 246), gradient_angle: 90.0,
+            background_percent: tokens.clamp_percent(percent), background_max: 100,
+            child: ui.text(value: "")))
+}
+
+// True circular progress ring rendered by the GPU SDF arc primitive
+// (ui.box arc_start/arc_sweep). The sweep is continuous degrees, so any
+// percent maps directly with no dot/quadrant quantization.
+pub pure fn ring(percent: i64, label: string) -> View {
+    return ui.stack(width: Size.fixed(96.0), height: Size.fixed(96.0), align: Align.center, children: [
+        ui.box(width: Size.fill, height: Size.fill, border_width: 8.0,
+            border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+            arc_start: 0, arc_sweep: 360, child: ui.text(value: "")),
+        ui.box(width: Size.fill, height: Size.fill, border_width: 8.0,
+            border: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)),
+            arc_start: 0, arc_sweep: percent * 36 / 10, child: ui.text(value: "")),
+        ui.box(width: Size.fixed(80.0), height: Size.fixed(80.0), radius: 40.0, border_width: 0.0,
+            background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+            child: ui.stack(width: Size.fill, height: Size.fill, align: Align.center, children: [
+                ui.text(value: label, width: Size.fixed(72.0), height: Size.fixed(24.0), align: Align.center,
+                    style: TextStyle { size: 14.0, weight: FontWeight.bold,
+                        color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) })
+            ]))
+    ])
+}
+
+// Frame owns the animation phase; stop advancing it when idle.
+pub pure fn spinner(frame: i64) -> View {
+    return controls.spinner(frame: frame)
+}
+
+pub pure fn skeleton(width: Size, height: f64, radius: f64) -> View {
+    return ui.box(width: width, height: Size.fixed(height), radius: radius, border_width: 0.0,
+        background: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+        child: ui.text(value: ""))
+}
+
+pub pure fn skeleton_row() -> View {
+    return ui.row(width: Size.fill, height: Size.fixed(42.0), gap: 14.0, align: Align.center, children: [
+        skeleton(width: Size.fixed(42.0), height: 42.0, radius: 13.0),
+        ui.column(width: Size.fill, gap: 8.0, children: [
+            skeleton(width: Size.fill, height: 12.0, radius: 6.0),
+            skeleton(width: Size.fraction(0.4), height: 10.0, radius: 5.0)
+        ])
+    ])
+}
+
+
+// Smooth rotating ring loader. The host advances `angle` in degrees; the GPU
+// arc primitive draws a real 90-degree circular arc over the track ring.
+pub pure fn orbiter(angle: i64) -> View {
+    return ui.stack(width: Size.fixed(36.0), height: Size.fixed(36.0), children: [
+        ui.box(width: Size.fill, height: Size.fill, border_width: 2.5,
+            border: ui.rgb(r: 203, g: 213, b: 225, dark: ui.rgb(r: 51, g: 65, b: 85)),
+            arc_start: 0, arc_sweep: 360, child: ui.text(value: "")),
+        ui.box(width: Size.fill, height: Size.fill, border_width: 2.5,
+            border: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)),
+            arc_start: angle, arc_sweep: 90, child: ui.text(value: ""))
+    ])
+}
+
+// Shimmering skeleton: a host-driven highlight strip translates across a
+// static bone. No continuous poller lives in the component.
+pub pure fn skeleton_pulse(width: f64, height: f64, radius: f64, x: i64) -> View {
+    return ui.box(width: Size.fixed(width), height: Size.fixed(height), radius: radius, border_width: 0.0,
+        overflow: "hidden",
+        background: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+        child: ui.box(width: Size.fixed(42.0), height: Size.fill, radius: radius, border_width: 0.0,
+            background: ui.rgb(r: 250, g: 251, b: 253, dark: ui.rgb(r: 48, g: 62, b: 88)),
+            translate_x: x, child: ui.text(value: "")))
+}
+
+pub pure fn skeleton_row_pulse(x: i64) -> View {
+    return ui.row(width: Size.fill, height: Size.fixed(42.0), gap: 14.0, align: Align.center, children: [
+        skeleton_pulse(width: 42.0, height: 42.0, radius: 13.0, x: x),
+        ui.column(width: Size.fill, gap: 8.0, children: [
+            skeleton_pulse(width: 210.0, height: 12.0, radius: 6.0, x: x),
+            skeleton_pulse(width: 130.0, height: 10.0, radius: 5.0, x: x)
+        ])
+    ])
+}
+
+pub pure fn empty_state(icon: string, title: string, detail: string) -> View {
+    return ui.column(width: Size.fill, gap: 5.0, align: Align.center, padding: ui.insets_all(20.0), children: [
+        ui.box(width: Size.fixed(78.0), height: Size.fixed(78.0), radius: 24.0, border_width: 1.0,
+            border_style: "dashed", border: ui.rgb(r: 210, g: 218, b: 232, dark: ui.rgb(r: 46, g: 61, b: 87)),
+            background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+            shadow_color: ui.rgb(r: 15, g: 30, b: 60), shadow_opacity: 0.05, shadow_blur: 8.0, shadow_offset_y: 2.0,
+            child: ui.stack(width: Size.fill, height: Size.fill, align: Align.center, children: [
+                ui.text(value: icon, align: Align.center, style: TextStyle { size: 26.0,
+                    color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+            ])),
+        ui.text(value: title, align: Align.center, style: TextStyle { size: 14.5, weight: FontWeight.semibold,
+            color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) }),
+        ui.text(value: detail, width: Size.fill, align: Align.center, height: Size.auto,
+            style: TextStyle { size: 12.5, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+    ])
+}

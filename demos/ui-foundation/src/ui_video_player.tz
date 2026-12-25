@@ -1,0 +1,1252 @@
+// examples/ui_video_player.tz — TZ 视频播放器（M5：解码线程 + 帧环 + 音画同步）。
+//
+// 构建：tz build examples/ui_video_player.tz --release --target windows-x86_64
+// 运行：ui_video_player.exe <file.mp4> [--stats]
+//
+// 结构：
+//   解码线程（thread.spawn，线程内自建 MTA）
+//     ├─ 视频：video.read_video → 写入 4 槽 SPSC 帧环（只写空闲槽）
+//     └─ 音频：video.read_audio → audio.stream_feed（水位 ~150ms，绝不阻塞视频）
+//   UI 协程（spawn，跑在 UI 线程）
+//     └─ 按播放时钟取最新到期槽 → 交换 image 像素所有权并更新版本 → ui.state_set
+//   同步：pos = seek_base + (now_us - clock_base)，clock_base 在 seek/恢复播放时重新采样；
+//         无音轨时退回单调时钟（同一公式，不需要扣除暂停时间）。
+//   控制：命令槽 {cmd_seq, cmd, arg}（快照是最新值，必须用序号去重）。
+import std.audio
+
+import std.controls
+import std.fs
+import std.io
+import std.media
+import std.media_io
+import std.media_net
+import std.image
+import std.mem
+import std.sync
+import std.sys
+import std.text
+import std.thread
+import std.time
+import std.ui
+import std.ui_player
+import std.ui_chrome
+import std.video
+
+// 命令
+const CMD_NONE = 0
+const CMD_PAUSE = 1
+const CMD_RESUME = 2
+const CMD_SEEK = 3
+const CMD_STOP = 4
+const CMD_RESTART = 5
+const CMD_OPEN_LINK = 6
+const CMD_PICK_LOCAL = 7
+const CMD_OPEN_SAMPLE = 8
+const CMD_RATE = 9
+const LIBRARY_PREVIEW = false
+
+// State（快照布局＝字段顺序）
+// State 里**只放 i64**：之前每帧发布 info/status 字符串，等于每帧在 UI 线程分配
+// 并在协程与绘制之间传递 {ptr,len}；一旦被撕裂就是非法指针（随机卡死/崩溃）。
+// 文本改为在 View 里用 string(state.x) 由数字派生（ui_counter 的既定写法）。
+struct State {
+    frame: i64      // 0
+    percent: i64    // 8
+    pos_s: i64      // 16
+    dur_s: i64      // 24
+    dropped: i64    // 32
+    playing: i64    // 40
+    cmd_seq: i64    // 48
+    cmd: i64        // 56
+    cmd_arg: i64    // 64
+    err_code: i64   // 72  失败阶段/原因（快照 80 字节）
+    link: string,
+    volume: i64, muted: bool, speed: i64, theater: bool
+}
+struct VideoFrameState {
+    frame: i64, percent: i64, pos_s: i64, dur_s: i64, dropped: i64, playing: i64,
+    cmd_seq: i64, cmd: i64, cmd_arg: i64, err_code: i64, link: string
+}
+struct VideoOpenState { cmd: i64 }
+struct VideoRateState { speed: i64 }
+struct VideoEndState { playing: i64, percent: i64, pos_s: i64 }
+
+const OFF_LINK_PTR = 80
+const OFF_LINK_LEN = 88
+const OFF_CMD_SEQ = 48
+const OFF_CMD = 56
+const OFF_CMD_ARG = 64
+const SNAP_BYTES = 128
+
+enum Event { play_pause, back, forward, stop, replay, seek(i64), link_changed(string), open_link, pick_local, open_sample, volume(i64), mute, rate }
+
+// 上下文块（i64 槽位）
+const CTX_DEC = 0
+const CTX_W = 1
+const CTX_H = 2
+const CTX_FRAME_BYTES = 3
+const CTX_TS = 4          // 帧环时间戳数组
+const CTX_RING = 50       // 50..53 为独立像素缓冲指针，初始为零
+const CTX_SEQ = 6         // 已发布帧序号（原子）
+const CTX_TAKEN = 7       // 已被 UI 取走的序号（原子）
+const CTX_UI_READY = 8
+const CTX_EV_FREE = 9
+const CTX_AUDIO = 10
+const CTX_HZ = 11
+const CTX_SEEK_BASE = 12  // 帧
+const CTX_CLOCK_BASE = 13 // 微秒
+const CTX_PLAYING = 14
+const CTX_EOF_V = 15
+const CTX_EOF_A = 16
+const CTX_CMD_SEQ = 17
+const CTX_CMD = 18
+const CTX_CMD_ARG = 19
+const CTX_CANCEL = 20
+const CTX_DROPPED = 21
+const CTX_MAX_LATE = 22
+const CTX_SWAP_US = 23
+const CTX_FRAMES = 24
+const CTX_SLOTS = 25
+const CTX_DUR = 26
+const CTX_RUN = 27
+const CTX_PATH_PTR = 28
+const CTX_PATH_LEN = 29
+const CTX_PICK_SEQ = 30
+const CTX_INFO = 31
+const CTX_AUDIO_DRAINED = 32 // Decoder EOF is not device drain.
+const CTX_HANDLE = 33
+const CTX_FRAME_CAP = 34
+const CTX_SLOT_BYTES = 35   // 环里一块的字节数（决定实际槽数）
+const CTX_ERR = 36
+const CTX_ENDED = 37
+const CTX_STATS = 38
+const CTX_T_PRESENT = 39   // 单帧呈现（交换像素+state_set）最大耗时 us
+const CTX_T_STATESET = 40  // 其中 state_set 的最大耗时 us
+const CTX_N_PRESENT = 41   // 呈现次数
+const CTX_PRIMED = 42   // 已预读且播放时钟已启动
+const CTX_HEARTBEAT = 43   // UI 协程心跳（微秒时间戳）
+const CTX_HB_STALL = 44    // 看门狗记录的最大 UI 停顿 us
+const CTX_PEAK_READY = 45
+const CTX_DECODE_US = 46
+const CTX_AUDIO_MS = 47
+const CTX_CMD_DONE = 48
+const CTX_SEEK_FIRST = 49
+
+const CTX_TARGET = 54
+const CTX_TARGET_READY = 55
+const CTX_GPU_FRAMES = 56
+const CTX_MASTER_POS = 57   // 发布给 UI 的主播放头（音频设备时钟优先，已扣缓冲延迟）
+const CTX_NETWORK_SOURCE = 58
+const CTX_AV_DRIFT_US = 59  // 实测音画漂移（微秒，有符号：正=视频领先音频）
+const CTX_MEDIA_BRIDGE = 60
+const CTX_SEEK_COUNT = 61   // 已执行的 seek 次数（拖动合并验证：应远少于 move 数）
+const CTX_LAST_SEEK = 62    // 最近一次 seek 的目标帧（验证最终落点）
+const CTX_AUDIO_BASE = 63   // Audio device frame zero; reset only when seeking.
+const CTX_OPEN_BEGIN_US = 64
+const CTX_FIRST_SUBMIT_US = 65
+const CTX_START_PREVIEW = 66 // The zero-PTS poster may present before the playhead starts.
+const CTX_GAIN = 67
+const CTX_RATE = 68
+const CTX_BYTES = 552
+const RING_SLOTS = 4
+
+pure fn initial_gain() -> i64 {
+    if LIBRARY_PREVIEW { return 70 }
+    return 100
+}
+
+fn ctx_get(c: i64, i: i64) -> i64 { return mem.read_i64_fast(addr: c + i * 8, len: 8) }
+// 两参数形式：调用点写 ctx_set(c + IDX * 8, v)，避免到处命名实参。
+fn ctx_set(at: i64, v: i64) -> i64 { return mem.write_i64_fast(addr: at, len: 8, value: v) }
+
+// 播放时钟统一用 TZ 的单调时钟（SvcTimeNowUs）：设备层 shim 的 QPC 只用于设备内部分析，
+// 在解码线程里跨线程调用曾经返回不一致的基准，导致 position 直接跳到片尾。
+fn now_us() -> i64 { return time.now_us() }
+
+// 播放位置（帧）：seek 基准 + 时钟推进。
+fn position(c: i64) -> i64 {
+    let hz = ctx_get(c, CTX_HZ)
+    if hz <= 0 { return 0 }
+    let base = ctx_get(c, CTX_SEEK_BASE)
+    if ctx_get(c, CTX_PLAYING) != 1 || ctx_get(c, CTX_PRIMED) == 0 { return base }
+    let elapsed = now_us() - ctx_get(c, CTX_CLOCK_BASE)
+    var pos = base + (elapsed * hz * ctx_get(c, CTX_RATE)) / 4000000
+    let dur = ctx_get(c, CTX_DUR)
+    if dur > 0 && pos > dur { pos = dur }
+    return pos
+}
+
+// ---- 解码线程 -------------------------------------------------------------
+
+fn decoder_main(c: i64) -> i64 {
+    // MF and the audio device must be released on their owning thread.
+    let result = decode_loop(c)
+    let ad = ctx_get(c, CTX_AUDIO)
+    if ad != 0 { audio.stream_close(ad) }
+    // Surface slots remain valid until the last UI paint has retired.
+    while ctx_get(c, CTX_TARGET) != 0 && ctx_get(c, CTX_RUN) == 1 {
+        sync.event_local_wait(handle: ctx_get(c, CTX_EV_FREE), timeout_ms: 250)
+    }
+    let decoder = ctx_get(c, CTX_DEC)
+    if decoder != 0 { video.close(decoder) }
+    return result
+}
+
+// The decoder owns the device and hands off from the last audible frame,
+// not from the unrelated wall-clock position when the decoder reaches EOF.
+fn audio_playhead(c: i64, ad: i64) -> i64 {
+    var heard = ctx_get(c, CTX_AUDIO_BASE) + audio.stream_played(ad)
+    let floor = ctx_get(c, CTX_SEEK_BASE)
+    let dur = ctx_get(c, CTX_DUR)
+    if heard < floor { heard = floor }
+    if dur > 0 && heard > dur { heard = dur }
+    return heard
+}
+
+fn handoff_audio_clock(c: i64, heard: i64) -> i64 {
+    ctx_set(c + CTX_SEEK_BASE * 8, heard)
+    ctx_set(c + CTX_CLOCK_BASE * 8, now_us())
+    ctx_set(c + CTX_AUDIO_DRAINED * 8, 1)
+    return 0
+}
+
+fn refresh_master(c: i64, hz: i64) -> i64 {
+    var master = position(c)
+    let ad = ctx_get(c, CTX_AUDIO)
+    if ctx_get(c, CTX_PLAYING) == 1 && ad != 0 &&
+        ctx_get(c, CTX_AUDIO_DRAINED) == 0 && ctx_get(c, CTX_PRIMED) == 1 {
+        master = audio_playhead(c, ad)
+    }
+    sync.atomic_store(addr: c + CTX_MASTER_POS * 8, value: master)
+    // 音画漂移实测（微秒）：音频主时钟与单调时钟的差，用于验证“时钟确实会漂”。
+    ctx_set(c + CTX_AV_DRIFT_US * 8, ((master - position(c)) * 1000000) / hz)
+    // 命令刚处理完：此时 master 已刷新，写一次汇总，保证暂停态下的 seek 落点可观测。
+    return master
+}
+
+
+
+fn decode_loop(c: i64) -> i64 {
+    // 等一个路径（命令行或拖放）
+    var applied_pick = 0
+    loop {
+        if ctx_get(c, CTX_RUN) != 1 { return 0 }
+        let seq = ctx_get(c, CTX_PICK_SEQ)
+        if seq != 0 && seq != applied_pick && sync.atomic_load(addr: c + CTX_TARGET_READY * 8) == 1 { applied_pick = seq break }
+        time.sleep(ms: 20)
+    }
+    let path = text.from_address(addr: ctx_get(c, CTX_PATH_PTR), len: ctx_get(c, CTX_PATH_LEN))
+    if text.len(path) == 0 { return 0 }
+    let info = ctx_get(c, CTX_INFO)
+    if ctx_get(c, CTX_STATS) == 1 { ctx_set(c + CTX_OPEN_BEGIN_US * 8, now_us()) }
+    trace(c: c, tag: "open-begin", a: 0, b: 0)
+    let target = ctx_get(c, CTX_TARGET)
+    var dec = 0
+    if text.starts_with(path, "https://") || text.starts_with(path, "http://127.0.0.1:") {
+        var cache = sys.getenv("LOCALAPPDATA")
+        if text.len(cache) == 0 { cache = "." }
+        cache = text.concat(cache, "/TZVideoCache")
+        let source = media_net.open_transport(url: path, cache_root: cache, block_bytes: 262144, diag: 0, https_transport: video.https_callback())
+        if source != 0 {
+            ctx_set(c + CTX_NETWORK_SOURCE * 8, source)
+            dec = video.open_source(bridge: ctx_get(c, CTX_MEDIA_BRIDGE), source: source, info: info, target: target)
+        }
+    } else {
+        if target != 0 {
+            dec = video.open_surface(path: path, info: info, target: target)
+        } else {
+            dec = video.open_bgrx(path: path, info: info)
+        }
+    }
+    if dec == 0 {
+        // 记录 MF 失败阶段（3=容器/文件, 7=视频解码配置, 8=音频配置），供 UI 给出
+        // 精确提示：stage 7 典型为系统缺少 HEVC/AV1 等解码器扩展。
+        let stage = video.info_stage(info)
+        var code = stage
+        if code <= 0 { code = 1 }
+        ctx_set(c + CTX_ERR * 8, code)
+        trace(c: c, tag: "open-failed", a: video.info_stage(info), b: video.info_error(info))
+        return 0
+    }
+    ctx_set(c + CTX_DEC * 8, dec)
+    let w = video.info_width(info)
+    let h = video.info_height(info)
+    var frame_bytes = w * h * 4
+    let cap = ctx_get(c, CTX_FRAME_CAP)
+    // 分配前校验尺寸和单帧字节上限。
+    if w <= 0 || h <= 0 || w > cap || h > cap || cap <= 0 || frame_bytes <= 0 || frame_bytes > cap {
+        trace(c: c, tag: "too-large", a: frame_bytes, b: cap)
+        ctx_set(c + CTX_ERR * 8, 20)
+        return 0
+    }
+    // 帧环按块大小自适应：总字节不变，块越大槽越少（1080p 4 槽 → 4K 2 槽）。
+    let slot_bytes = ctx_get(c, CTX_SLOT_BYTES)
+    var slots = slot_bytes / frame_bytes
+    if slots > 4 { slots = 4 }
+    if slots < 1 { slots = 1 }
+    var fmt = 2
+    // Descriptors retain entire samples. Keep the resolution-based queue limit.
+    if target != 0 {
+        frame_bytes = 24
+        fmt = 3
+    }
+    ctx_set(c + CTX_SLOTS * 8, slots)
+    ctx_set(c + CTX_FRAME_BYTES * 8, frame_bytes)
+    // 独立分配才能让 UI 持有其中一块并在关闭时直接释放。
+    var index = 0
+    while index < slots {
+        let buf = mem.alloc(size: frame_bytes, flags: 3)
+        if buf == 0 { ctx_set(c + CTX_ERR * 8, 1) return 0 }
+        ctx_set(c + (CTX_RING + index) * 8, buf)
+        index = index + 1
+    }
+    let px = mem.alloc(size: frame_bytes, flags: 3)
+    if px == 0 { ctx_set(c + CTX_ERR * 8, 1) return 0 }
+    let handle = image.make_handle_ex(target_width: w, target_height: h, pixels: px,
+        pixel_bytes: frame_bytes, format: fmt, stride: w * 4)
+    if handle == 0 { ctx_set(c + CTX_ERR * 8, 1) return 0 }
+    var hz = 44100
+    let channels = video.info_audio_channels(info)
+    if video.info_has_audio(info) == 1 && video.info_audio_hz(info) > 0 { hz = video.info_audio_hz(info) }
+    ctx_set(c + CTX_HZ * 8, hz)
+    var audio_h = 0
+    var pending_audio = video.info_has_audio(info) == 1 && ctx_get(c, CTX_NETWORK_SOURCE) != 0
+    if video.info_has_audio(info) == 1 && pending_audio == false {
+        audio_h = audio.stream_open_pcm(hz: hz, channels: channels, frames: 0)
+    }
+    if audio_h == 0 && pending_audio == false { ctx_set(c + CTX_EOF_A * 8, 1) }
+    let dur_us = video.info_duration(info) / 10
+    ctx_set(c + CTX_W * 8, w)
+    ctx_set(c + CTX_H * 8, h)
+    ctx_set(c + CTX_AUDIO * 8, audio_h)
+    ctx_set(c + CTX_DUR * 8, (dur_us * hz) / 1000000)
+    ctx_set(c + CTX_CLOCK_BASE * 8, now_us())
+    ctx_set(c + CTX_PLAYING * 8, 1)
+    trace(c: c, tag: "opened", a: w, b: h)
+    trace(c: c, tag: "duration_ms", a: dur_us / 1000, b: frame_bytes)
+    let tsarr = ctx_get(c, CTX_TS)
+    trace(c: c, tag: "slots", a: slots, b: frame_bytes)
+    let frame_req = mem.alloc(size: 32, flags: 3)
+    let audio_buf = mem.alloc(size: 69632, flags: 3)
+    let audio_req = mem.alloc(size: 32, flags: 3)
+    if frame_req == 0 || audio_buf == 0 || audio_req == 0 {
+        image.dispose(handle)
+        if frame_req != 0 { mem.free(addr: frame_req, size: 32) }
+        if audio_buf != 0 { mem.free(addr: audio_buf, size: 69632) }
+        if audio_req != 0 { mem.free(addr: audio_req, size: 32) }
+        ctx_set(c + CTX_ERR * 8, 1)
+        return 1
+    }
+    mem.write_i64_fast(addr: audio_req, len: 8, value: audio_buf)
+    mem.write_i64_fast(addr: audio_req + 8, len: 8, value: 65536)
+    sync.fence()
+    ctx_set(c + CTX_HANDLE * 8, handle)
+    var applied_cmd = 0
+    var seen = 0
+    var pcm_offset = 0
+    var pcm_left = 0
+    var pcm_gap = 0
+    var pcm_needs_anchor = true
+    var notified = -1
+    loop {
+        if ctx_get(c, CTX_RUN) != 1 { break }
+        // 1) 命令（帧环始终有容量时才处理 seek，避免半途打断写出脏槽）
+        let seq = sync.atomic_load(addr: c + CTX_CMD_SEQ * 8)
+        var did_cmd = 0
+        if seq != applied_cmd {
+            applied_cmd = seq
+            did_cmd = 1
+            let cmd = ctx_get(c, CTX_CMD)
+            let arg = ctx_get(c, CTX_CMD_ARG)
+            if cmd == CMD_PAUSE {
+                audio.stream_pause(ctx_get(c, CTX_AUDIO))
+                ctx_set(c + CTX_SEEK_BASE * 8, refresh_master(c, hz))
+                ctx_set(c + CTX_PLAYING * 8, 0)
+            }
+            if cmd == CMD_RESUME {
+                audio.stream_resume(ctx_get(c, CTX_AUDIO))
+                ctx_set(c + CTX_CLOCK_BASE * 8, now_us())
+                ctx_set(c + CTX_PLAYING * 8, 1)
+            }
+            if cmd == CMD_STOP || cmd == CMD_SEEK || cmd == CMD_RESTART || cmd == CMD_RATE {
+                pcm_offset = 0
+                pcm_left = 0
+                pcm_gap = 0
+                pcm_needs_anchor = true
+            }
+            if cmd == CMD_STOP {
+                restart(c: c, frame_req: frame_req)
+                ctx_set(c + CTX_PLAYING * 8, 0)
+                audio.stream_pause(ctx_get(c, CTX_AUDIO))
+            }
+            if cmd == CMD_SEEK {
+                // cmd_arg 是 0..100 百分比；dur 以音频帧为单位，target_frame 同为帧。
+                let dur = ctx_get(c, CTX_DUR)
+                var tf = (dur * arg) / 100
+                if tf < 0 { tf = 0 }
+                if dur > 0 && tf >= dur { tf = dur - hz }
+                if tf < 0 { tf = 0 }
+                do_seek(c: c, target_frame: tf, frame_req: frame_req)
+            }
+            if cmd == CMD_RATE && arg >= 2 && arg <= 8 {
+                let target_rate = refresh_master(c, hz)
+                if do_seek(c: c, target_frame: target_rate, frame_req: frame_req) == 0 {
+                    let old_audio = ctx_get(c, CTX_AUDIO)
+                    if old_audio == 0 {
+                        ctx_set(c + CTX_RATE * 8, arg)
+                    } else {
+                        // Feed source-frame PCM at the desired device input rate.
+                        // Audio positions are still measured in source frames.
+                        let change = audio.stream_open_pcm(hz: hz * arg / 4, channels: channels, frames: 0)
+                        if change != 0 {
+                            audio.stream_close(old_audio)
+                            ctx_set(c + CTX_AUDIO * 8, change)
+                            ctx_set(c + CTX_RATE * 8, arg)
+                            if ctx_get(c, CTX_PLAYING) == 0 { audio.stream_pause(change) }
+                        }
+                    }
+                }
+            }
+            if cmd == CMD_RESTART {
+                if restart(c: c, frame_req: frame_req) == 0 {
+                    audio.stream_resume(ctx_get(c, CTX_AUDIO))
+                    ctx_set(c + CTX_PLAYING * 8, 1)
+                }
+            }
+            refresh_master(c, hz)
+            sync.atomic_store(addr: c + CTX_CMD_DONE * 8, value: seq)
+        }
+        if ctx_get(c, CTX_RUN) != 1 { break }
+        if did_cmd == 1 {
+            write_stats(c: c, frames: seen, swap_us: ctx_get(c, CTX_SWAP_US))
+        }
+        if ctx_get(c, CTX_PLAYING) == 0 {
+            sync.event_local_wait(handle: ctx_get(c, CTX_EV_FREE), timeout_ms: 250)
+            continue
+        }
+        if ctx_get(c, CTX_RUN) != 1 { break }
+        // 2) 视频：只在有空槽时解码一帧
+        let published = ctx_get(c, CTX_SEQ)
+        let taken = sync.atomic_load(addr: c + CTX_TAKEN * 8)
+        let blocked = published - taken >= slots || ctx_get(c, CTX_EOF_V) == 1
+        if blocked == false {
+            let slot = published % slots
+            mem.write_i64_fast(addr: frame_req, len: 8, value: ctx_get(c, CTX_RING + slot))
+            mem.write_i64_fast(addr: frame_req + 8, len: 8, value: frame_bytes)
+            let decode_start = now_us()
+            let vr = video.read_video(decoder: dec, req: frame_req)
+            if ctx_get(c, CTX_STATS) == 1 {
+                let elapsed = now_us() - decode_start
+                if elapsed > ctx_get(c, CTX_DECODE_US) { ctx_set(c + CTX_DECODE_US * 8, elapsed) }
+            }
+            if vr < 0 || (vr > 0 && mem.read_i64_fast(addr: frame_req + 16, len: 8) != frame_bytes) {
+                ctx_set(c + CTX_ERR * 8, 1)
+                break
+            }
+            if vr == 0 {
+                ctx_set(c + CTX_EOF_V * 8, 1)
+            } else {
+                if target != 0 && ctx_get(c, CTX_STATS) == 1 {
+                    if mem.read_i64_fast(addr: ctx_get(c, CTX_RING + slot), len: 8) != 0 {
+                        ctx_set(c + CTX_GPU_FRAMES * 8, ctx_get(c, CTX_GPU_FRAMES) + 1)
+                    }
+                }
+                let raw_ts = mem.read_i64_fast(addr: frame_req + 24, len: 8)
+                var due = (raw_ts * hz) / 10000000
+                if due < 0 { due = 0 }
+                let end_frame = ctx_get(c, CTX_DUR)
+                if end_frame > 0 && due > end_frame { due = end_frame }
+                mem.write_i64_fast(addr: tsarr + slot * 8, len: 8, value: due)
+                sync.atomic_store(addr: c + CTX_SEQ * 8, value: published + 1)
+                seen = seen + 1
+                if ctx_get(c, CTX_STATS) == 1 {
+                    let ready = published + 1 - ctx_get(c, CTX_TAKEN)
+                    if ready > ctx_get(c, CTX_PEAK_READY) { ctx_set(c + CTX_PEAK_READY * 8, ready) }
+                    if seen % 30 == 0 {
+                        write_stats(c: c, frames: seen, swap_us: ctx_get(c, CTX_SWAP_US))
+                    }
+                }
+            }
+        }
+        // 预读两帧，UI 就绪后才启动时钟。短片在 EOF 时释放最后一帧。
+        // Keep WASAPI on its owning decoder thread, but put the initial picture
+        // on the UI queue before opening it. Nothing starts the playhead here.
+        if pending_audio && (ctx_get(c, CTX_SEQ) > 0 || ctx_get(c, CTX_EOF_V) == 1) {
+            pending_audio = false
+            if ctx_get(c, CTX_SEQ) == 1 && ctx_get(c, CTX_CMD_SEQ) == 0 &&
+                mem.read_i64_fast(addr: tsarr, len: 8) == 0 {
+                sync.atomic_store(addr: c + CTX_START_PREVIEW * 8, value: 1)
+                ui.wake()
+            }
+            audio_h = audio.stream_open_pcm(hz: hz, channels: channels, frames: 0)
+            ctx_set(c + CTX_AUDIO * 8, audio_h)
+            if audio_h == 0 { ctx_set(c + CTX_EOF_A * 8, 1) }
+        }
+        if ctx_get(c, CTX_PRIMED) == 0 && ctx_get(c, CTX_UI_READY) == 1 {
+            if ctx_get(c, CTX_SEQ) >= 2 || ctx_get(c, CTX_EOF_V) == 1 {
+                ctx_set(c + CTX_CLOCK_BASE * 8, now_us())
+                sync.atomic_store(addr: c + CTX_PRIMED * 8, value: 1)
+            }
+        }
+        // 3) 音频：按水位喂，队列满就先去排空，绝不阻塞视频解码
+        let ad = ctx_get(c, CTX_AUDIO)
+        if ad != 0 && ctx_get(c, CTX_EOF_A) == 0 {
+            var chunks = 0
+            let watermark = (hz * 15) / 100 // 150ms
+            while chunks < 8 && audio.stream_buffered(ad) < watermark {
+                chunks = chunks + 1
+                let stride = channels * 2
+                if pcm_left == 0 {
+                    let ar = video.read_audio(decoder: dec, req: audio_req)
+                    if ar <= 0 {
+                        ctx_set(c + CTX_EOF_A * 8, 1)
+                        audio.stream_end(ad)
+                        break
+                    }
+                    pcm_offset = 0
+                    let pcm_bytes = mem.read_i64_fast(addr: audio_req + 16, len: 8)
+                    pcm_left = pcm_bytes / stride
+                    let gain = ctx_get(c, CTX_GAIN)
+                    if gain < 100 { scale_audio(pcm: audio_buf, bytes: pcm_bytes, gain: gain) }
+                    if pcm_needs_anchor {
+                        pcm_needs_anchor = false
+                        let stamp = mem.read_i64_fast(addr: audio_req + 24, len: 8)
+                        let first = (stamp * hz + 5000000) / 10000000
+                        let start = ctx_get(c, CTX_AUDIO_BASE)
+                        if first > start { pcm_gap = first - start }
+                    }
+                }
+                if pcm_gap > 0 {
+                    // The zero-filled tail of audio_buf is separate from PCM.
+                    // Feed a bounded slice so a large authored gap cannot
+                    // allocate proportionally or stall video/input.
+                    var blank = 4096 / stride
+                    if blank > pcm_gap { blank = pcm_gap }
+                    if blank <= 0 { break }
+                    let written = audio.stream_feed(h: ad, pcm_addr: audio_buf + 65536, frames: blank)
+                    if written <= 0 { break }
+                    pcm_gap = pcm_gap - written
+                    continue
+                }
+                let fed = audio.stream_feed(h: ad, pcm_addr: audio_buf + pcm_offset, frames: pcm_left)
+                if fed <= 0 { break }
+                pcm_left = pcm_left - fed
+                pcm_offset = pcm_offset + fed * stride
+            }
+        }
+        // 设备接受数据不代表已经播放完。等待设备排空时继续响应命令。
+        var drained = ad == 0 || ctx_get(c, CTX_AUDIO_DRAINED) == 1
+        if drained == false && ctx_get(c, CTX_PRIMED) == 1 {
+            let tick = audio.stream_tick(ad)
+            drained = tick == 1
+            if drained { handoff_audio_clock(c, audio_playhead(c, ad)) }
+            if tick == 2 {
+                handoff_audio_clock(c, ctx_get(c, CTX_MASTER_POS))
+                trace(c: c, tag: "audio-unavailable", a: seen, b: 0)
+                audio.stream_close(ad)
+                ctx_set(c + CTX_AUDIO * 8, 0)
+                ctx_set(c + CTX_EOF_A * 8, 1)
+                continue
+            }
+            if ctx_get(c, CTX_STATS) == 1 { ctx_set(c + CTX_AUDIO_MS * 8, audio.stream_buffered(ad) * 1000 / hz) }
+        }
+        // 帧环满时仍按小段推进音频；UI 释放槽或发送命令会立即唤醒。
+        // Refresh after decode/feed, immediately before computing the wake.
+        // The consumer tests against exactly this master, not the wall clock.
+        let master = refresh_master(c, hz)
+        if blocked {
+            var wait_us = 40000
+            if ad != 0 { wait_us = 8000 }
+            // 对同一帧只发一次唤醒。等待期间不占用 UI 线程，音频仍按水位推进。
+            if taken < published && taken != notified && ctx_get(c, CTX_PRIMED) == 1 {
+                let due = mem.read_i64_fast(addr: tsarr + (taken % slots) * 8, len: 8)
+                let ahead = due - master
+                if ahead <= 0 {
+                    if ui.wake() { notified = taken }
+                } else {
+                    let speed_hz = hz * ctx_get(c, CTX_RATE)
+                    let delay = (ahead * 4000000 + speed_hz - 1) / speed_hz
+                    if delay < wait_us { wait_us = delay }
+                }
+            }
+            if video.wait_frame(decoder: dec, wake: ctx_get(c, CTX_EV_FREE), delay_us: wait_us) < 0 {
+                ctx_set(c + CTX_ERR * 8, 1)
+                break
+            }
+        }
+        // 5) 结束判定：两路 eof 且缓冲排空、帧环已取走
+        if ctx_get(c, CTX_EOF_V) == 1 && ctx_get(c, CTX_EOF_A) == 1 {
+            if ctx_get(c, CTX_SEQ) == ctx_get(c, CTX_TAKEN) {
+                if drained {
+                    ctx_set(c + CTX_PLAYING * 8, 0)
+                    ctx_set(c + CTX_ENDED * 8, 1)
+                    trace(c: c, tag: "ended", a: ctx_get(c, CTX_SEQ), b: ctx_get(c, CTX_TAKEN))
+                    // 线程继续存活：等"重播/拖动"命令（结束后不再产出新帧）。
+                    time.sleep(ms: 20)
+                    continue
+                }
+            }
+        }
+    }
+    mem.free(addr: frame_req, size: 32)
+    mem.free(addr: audio_buf, size: 69632)
+    mem.free(addr: audio_req, size: 32)
+    return 0
+}
+
+// 重播与跳转共用同一条路径，保持帧序号单调。
+fn scale_audio(pcm: i64, bytes: i64, gain: i64) -> i64 {
+    var i = 0
+    while i + 1 < bytes {
+        let lo = mem.read_u8_fast(addr: pcm + i, len: 1)
+        let hi = mem.read_u8_fast(addr: pcm + i + 1, len: 1)
+        var sample = lo + hi * 256
+        if sample >= 32768 { sample = sample - 65536 }
+        sample = sample * gain / 100
+        mem.write_u8_fast(addr: pcm + i, len: 1, value: sample & 255)
+        mem.write_u8_fast(addr: pcm + i + 1, len: 1, value: (sample >> 8) & 255)
+        i = i + 2
+    }
+    return 0
+}
+
+fn restart(c: i64, frame_req: i64) -> i64 {
+    return do_seek(c: c, target_frame: 0, frame_req: frame_req)
+}
+
+// do_seek 固定流程：取消旧帧 → seek_to 精确落点 → 目标槽写入落点帧 → 音频重定位 →
+// 时钟基准重新采样。cancel 由命令序号驱动（新命令到来即放弃）。
+fn do_seek(c: i64, target_frame: i64, frame_req: i64) -> i64 {
+    let hz = ctx_get(c, CTX_HZ)
+    var target = target_frame
+    let duration = ctx_get(c, CTX_DUR)
+    if duration > 0 && target >= duration { target = duration - hz }
+    if target < 0 { target = 0 }
+    let target_us = (target * 1000000) / hz
+    let published = ctx_get(c, CTX_SEQ)
+    if published - sync.atomic_load(addr: c + CTX_TAKEN * 8) >= ctx_get(c, CTX_SLOTS) { return -1 }
+    let slot = published % ctx_get(c, CTX_SLOTS)
+    let frame_bytes = ctx_get(c, CTX_FRAME_BYTES)
+    mem.write_i64_fast(addr: frame_req, len: 8, value: ctx_get(c, CTX_RING + slot))
+    mem.write_i64_fast(addr: frame_req + 8, len: 8, value: frame_bytes)
+    // 丢帧过程中允许被新命令打断
+    ctx_set(c + CTX_CANCEL * 8, 0)
+    let ts = video.seek_to(decoder: ctx_get(c, CTX_DEC), target_100ns: target_us * 10,
+        req: frame_req, max_frames: 600, cancel_addr: c + CTX_CANCEL * 8)
+    if ts < 0 { return -1 }
+    ctx_set(c + CTX_EOF_V * 8, 0)
+    ctx_set(c + CTX_ENDED * 8, 0)
+    mem.write_i64_fast(addr: ctx_get(c, CTX_TS) + slot * 8, len: 8, value: target)
+    ctx_set(c + CTX_LAST_SEEK * 8, target)
+    ctx_set(c + CTX_SEEK_COUNT * 8, ctx_get(c, CTX_SEEK_COUNT) + 1)
+    trace(c: c, tag: "seek", a: target, b: published)
+    ctx_set(c + CTX_SEEK_FIRST * 8, published)
+    sync.atomic_store(addr: c + CTX_SEQ * 8, value: published + 1)
+    // 音频重定位：清掉推送缓冲，重新开始
+    let ad = ctx_get(c, CTX_AUDIO)
+    if ad != 0 {
+        audio.stream_seek(ad, target)
+        ctx_set(c + CTX_AUDIO_BASE * 8, target)
+        ctx_set(c + CTX_EOF_A * 8, 0)
+        ctx_set(c + CTX_AUDIO_DRAINED * 8, 0)
+    }
+    // 时钟基准在"音频已恢复到新位置"这一刻采样，避免带入一个缓冲深度的偏差
+    ctx_set(c + CTX_SEEK_BASE * 8, target)
+    ctx_set(c + CTX_CLOCK_BASE * 8, now_us())
+    if ctx_get(c, CTX_PLAYING) == 0 {
+        // 保持暂停：stream_seek 内部 device_stop/reset/start 会把设备启动，
+        // 这里立即再 pause，让音频冻结在落点而非偷播。不改变 PLAYING。
+        if ad != 0 { audio.stream_pause(ad) }
+    }
+    return 0
+}
+
+// ---- UI ---------------------------------------------------------------
+
+pure fn video_hint(state: State) -> string {
+    if state.playing == -2 { return "正在打开视频…" }
+    if state.playing == -1 && state.err_code == 7 { return "系统没有此格式的解码器" }
+    if state.playing == -1 && state.err_code == 20 { return "视频分辨率超过 4K" }
+    if state.playing == -1 { return "视频打开失败，请检查文件或直链" }
+    return "打开本地文件、HTTPS 直链或内置示例"
+}
+pure fn speed_text(rate: i64) -> string {
+    if rate == 2 { return "0.5×" }
+    if rate == 3 { return "0.75×" }
+    if rate == 5 { return "1.25×" }
+    if rate == 6 { return "1.5×" }
+    if rate == 7 { return "1.75×" }
+    if rate == 8 { return "2×" }
+    return "1×"
+}
+pure fn theater_text(on: bool) -> string {
+    if on { return "退出影院" }
+    return "影院模式"
+}
+
+pure fn library_view(state: State) -> View {
+    return ui.box(width: Size.fill, height: Size.fill, border_width: 0.0, background: ui.rgb(17,20,38),
+        child: ui.stack(width: Size.fill, height: Size.fill, children: [
+            ui.if(condition: state.frame != 0, child: ui.image(source: state.frame, width: Size.fill, height: Size.fill, fit: "contain")),
+            ui.if(condition: state.frame == 0, child: ui.stack(width: Size.fill, height: Size.fill, align: Align.center, children: [
+                ui.column(width: Size.fixed(500.0), gap: 12.0, children: [
+                    ui.text(value: video_hint(state), align: Align.center, style: TextStyle { size: 15.0, color: ui.rgb(176,187,215) }),
+                    ui.row(width: Size.fill, gap: 8.0, children: [
+                        ui.input(value: state.link, event: Event.link_changed, submit: Event.open_link,
+                            placeholder: "粘贴 HTTPS MP4 直链", width: Size.fixed(310.0), height: Size.fixed(34.0)),
+                        controls.primary(label: "打开链接", action: Event.open_link)
+                    ]),
+                    ui.row(width: Size.fill, gap: 8.0, children: [
+                        controls.secondary(label: "选择本地视频", action: Event.pick_local),
+                        controls.secondary(label: "播放示例", action: Event.open_sample)
+                    ])
+                ])
+            ])),
+            ui.column(width: Size.fill, height: Size.fill, justify: Justify.space_between, children: [
+                ui.if(condition: state.theater == false, child:
+                    ui_chrome.caption(height: 50.0, content: ui.stack(width: Size.fill, height: Size.fill, children: [
+                        ui.image(source: "player_fade_top", width: Size.fill, height: Size.fill, fit: "fill"),
+                        ui.row(width: Size.fill, height: Size.fill, padding: ui.insets_lr(16.0, 12.0), gap: 5.0, align: Align.center, children: [
+                            ui.text(value: "TZ 视频播放器", width: Size.fill, style: TextStyle { size: 18.0, weight: FontWeight.bold, color: ui.rgb(250,250,255) }),
+                            ui.if(condition: state.frame == 0, child: ui_player.video_open_key(action: Event.pick_local)),
+                            ui_player.close_key()
+                        ])
+                    ]))),
+                ui.if(condition: state.frame != 0, child: ui.button(text: "", semantic_label: "播放或暂停", event: Event.play_pause,
+                    opacity: 0, width: Size.fill, height: Size.fill, border_width: 0.0)),
+                ui.stack(width: Size.fill, height: Size.fixed(84.0), children: [
+                    ui.image(source: "player_fade_bottom", width: Size.fill, height: Size.fill, fit: "fill"),
+                    ui.column(width: Size.fill, height: Size.fill, padding: ui.insets_lr(16.0, 16.0), gap: 3.0, justify: Justify.center, children: [
+                        ui_player.timeline(position: state.pos_s * 1000, duration: state.dur_s * 1000,
+                            percent: state.percent, changed: seek(state.percent), dark: true),
+                        ui.row(width: Size.fill, height: Size.fixed(34.0), gap: 4.0, align: Align.center, children: [
+                            ui_player.play_key(playing: state.playing == 1 && state.frame != 0, action: Event.play_pause),
+                            ui_player.text_key(value: "−5s", label: "后退五秒", action: Event.back, dark: true),
+                            ui_player.text_key(value: "+5s", label: "前进五秒", action: Event.forward, dark: true),
+                            ui_player.mute_key(muted: state.muted, action: Event.mute, dark: true),
+                            ui_player.slider(label: "音量", value: state.volume, changed: volume(state.volume), dark: true),
+                            ui_player.text_key(value: speed_text(state.speed), label: "调整倍速", action: Event.rate, dark: true),
+                            ui_player.fullscreen_key(),
+                            ui_player.icon(asset: "player_stop", label: "停止", action: Event.stop, dark: true, active: false)
+                        ])
+                    ])
+                ])
+            ])
+        ]))
+}
+
+pure fn view(state: State) -> View {
+    if LIBRARY_PREVIEW { return library_view(state) }
+    return controls.canvas(content: ui.column(width: Size.fill, height: Size.fill, gap: 10.0, children: [
+        ui.if(condition: state.playing >= 0 && state.frame == 0, child: controls.heading(label: "拖入视频文件开始播放")),
+        ui.if(condition: state.playing >= 0 && state.frame != 0, child: controls.heading(label: "TZ 视频播放器")),
+        ui.if(condition: state.playing == -2, child: controls.heading(label: "正在打开视频…")),
+        ui.if(condition: state.playing == -1 && state.err_code == 7, child: controls.heading(label: "系统缺少该编码的解码器(如 HEVC/AV1 需安装系统扩展),请换用 H.264 或安装对应解码扩展")),
+        ui.if(condition: state.playing == -1 && state.err_code == 3, child: controls.heading(label: "无法打开文件或容器不受支持,请检查文件")),
+        ui.if(condition: state.playing == -1 && state.err_code == 20, child: controls.heading(label: "分辨率超过播放器 4K 上限,请选择更小的视频")),
+        ui.if(condition: state.playing == -1 && state.err_code == 21, child: controls.heading(label: "Use an HTTPS MP4 link")),
+        ui.if(condition: state.playing == -1 && state.err_code != 7 && state.err_code != 3 && state.err_code != 20 && state.err_code != 21, child: controls.heading(label: "视频打开或解码失败,请检查文件和编码")),
+        ui.stack(width: Size.fill, height: Size.fixed(420.0), children: [
+            ui.image(source: state.frame, width: Size.fill, height: Size.fixed(420.0), fit: "contain"),
+            ui.if(condition: state.frame == 0 && state.playing == 1, child:
+                ui.row(width: Size.fill, gap: 8.0, children: [
+                    ui.input(value: state.link, event: Event.link_changed, submit: Event.open_link,
+                        placeholder: "Paste an HTTPS MP4 link", width: Size.fixed(490.0), height: Size.fixed(36.0)),
+                    controls.primary(label: "Open link", action: Event.open_link)
+                ]))
+        ]),
+        ui_player.timeline(position: state.pos_s * 1000, duration: state.dur_s * 1000,
+            percent: state.percent, changed: seek(state.percent), dark: true),
+        ui.row(gap: 12.0, align: Align.center, children: [
+            controls.muted(label: string(state.pos_s)),
+            controls.muted(label: " / "),
+            controls.muted(label: string(state.dur_s)),
+            controls.muted(label: "  drop="),
+            controls.muted(label: string(state.dropped))
+        ]),
+        ui.row(width: Size.fill, gap: 10.0, children: [
+            controls.primary(label: "播放 / 暂停", action: Event.play_pause),
+            controls.secondary(label: "停止", action: Event.stop),
+            controls.secondary(label: "-10s", action: Event.back),
+            controls.secondary(label: "+10s", action: Event.forward),
+            controls.secondary(label: "重新播放", action: Event.replay)
+        ])
+    ]))
+}
+
+// UI 侧取帧协程：交换像素（版本+1 → GPU 重传）→ 发布状态。
+// 分阶段探针：每行带毫秒时间戳（GUI 子系统没有 stdout，只能写文件）。
+fn nl() -> string {
+    return "\n"
+}
+
+fn trace(c: i64, tag: string, a: i64, b: i64) -> i64 {
+    if ctx_get(c, CTX_STATS) == 0 { return 0 }
+    let line = text.concat(text.concat(text.from_i64(now_us() / 1000), text.concat(" ", tag)),
+        text.concat(text.concat(" a=", text.from_i64(a)), text.concat(text.concat(" b=", text.from_i64(b)), nl())))
+    match fs.append_text(path: "vstats.txt", data: line) {
+        ok(n) => { return 0 }
+        err(e) => { return -1 }
+    }
+}
+
+// write_stats 覆盖写一行汇总（探针行会被它替换）。
+fn write_stats(c: i64, frames: i64, swap_us: i64) -> i64 {
+    var line = text.concat("frames=", text.from_i64(frames))
+    line = text.concat(line, text.concat(" dropped=", text.from_i64(ctx_get(c, CTX_DROPPED))))
+    line = text.concat(line, text.concat(" swap_us=", text.from_i64(swap_us)))
+    line = text.concat(line, text.concat(" late_max_ms=", text.from_i64(ctx_get(c, CTX_MAX_LATE) / 1000)))
+    line = text.concat(line, text.concat(" ui_frame_us=", text.from_i64(ctx_get(c, CTX_T_PRESENT))))
+    line = text.concat(line, text.concat(" ui_state_us=", text.from_i64(ctx_get(c, CTX_T_STATESET))))
+    line = text.concat(line, text.concat(" ui_stall_ms=", text.from_i64(ctx_get(c, CTX_HB_STALL) / 1000)))
+    line = text.concat(line, text.concat(" ui_submits=", text.from_i64(ctx_get(c, CTX_N_PRESENT))))
+    line = text.concat(line, text.concat(" pos_frames=", text.from_i64(position(c))))
+    line = text.concat(line, text.concat(" master=", text.from_i64(ctx_get(c, CTX_MASTER_POS))))
+    line = text.concat(line, text.concat(" av_drift_ms=", text.from_i64(ctx_get(c, CTX_AV_DRIFT_US) / 1000)))
+    line = text.concat(line, text.concat(" seeks=", text.from_i64(ctx_get(c, CTX_SEEK_COUNT))))
+    line = text.concat(line, text.concat(" last_seek=", text.from_i64(ctx_get(c, CTX_LAST_SEEK))))
+    line = text.concat(line, nl())
+    var buffers = text.concat("peak_ready=", text.from_i64(ctx_get(c, CTX_PEAK_READY)))
+    buffers = text.concat(buffers, text.concat(" dur_frames=", text.from_i64(ctx_get(c, CTX_DUR))))
+    buffers = text.concat(buffers, text.concat(" decode_max_us=", text.from_i64(ctx_get(c, CTX_DECODE_US))))
+    buffers = text.concat(buffers, text.concat(" pcm_ms=", text.from_i64(ctx_get(c, CTX_AUDIO_MS))))
+    buffers = text.concat(buffers, nl())
+    let surfaces = text.concat(text.concat("gpu_frames=", text.from_i64(ctx_get(c, CTX_GPU_FRAMES))), nl())
+    match fs.write_text(path: "vstats.txt", data: text.concat(line, text.concat(buffers, surfaces))) {
+        ok(n) => { return 0 }
+        err(e) => { return -1 }
+    }
+}
+
+fn playing_flag(c: i64) -> i64 {
+    if ctx_get(c, CTX_PLAYING) == 1 { return 1 }
+    return 0
+}
+
+fn present_main(c: i64, snap: i64) -> i64 {
+    ctx_set(c + CTX_TARGET * 8, ui.acquire_video_target())
+    sync.atomic_store(addr: c + CTX_TARGET_READY * 8, value: 1)
+    // 等解码线程建好句柄
+    var opening = 0
+    loop {
+        if ctx_get(c, CTX_RUN) != 1 { return 0 }
+        ctx_set(c + CTX_HEARTBEAT * 8, now_us())
+        if ctx_get(c, CTX_HANDLE) != 0 { break }
+        if ctx_get(c, CTX_ERR) != 0 {
+            ui.state_set(value: VideoFrameState { frame: 0, percent: 0, pos_s: 0, dur_s: 0, dropped: 0, playing: -1,
+                cmd_seq: 0, cmd: CMD_NONE, cmd_arg: 0, err_code: ctx_get(c, CTX_ERR), link: "" })
+            return 0
+        }
+        if opening == 0 && ctx_get(c, CTX_PICK_SEQ) != 0 {
+            opening = 1
+            if ui.state_get_into(out: snap, cap: SNAP_BYTES) > 0 && mem.read_i64_fast(addr: snap + OFF_CMD_SEQ, len: 8) == 0 {
+                ui.state_set(value: VideoFrameState { frame: 0, percent: 0, pos_s: 0, dur_s: 0, dropped: 0, playing: -2,
+                    cmd_seq: 0, cmd: CMD_NONE, cmd_arg: 0, err_code: 0, link: "" })
+            }
+        }
+        time.sleep(ms: 20)
+    }
+    let handle = ctx_get(c, CTX_HANDLE)
+    let frame_bytes = ctx_get(c, CTX_FRAME_BYTES)
+    let slots = ctx_get(c, CTX_SLOTS)
+    let timestamps = ctx_get(c, CTX_TS)
+    let rate = ctx_get(c, CTX_HZ)
+    ctx_set(c + CTX_UI_READY * 8, 1)
+    sync.event_local_set(handle: ctx_get(c, CTX_EV_FREE))
+    var taken = 0
+    var swap_us = 0
+    var applied_seq = 0
+    var dropped = 0
+    var max_frame_us = 0
+    var max_state_us = 0
+    var presents = 0
+    var shown_rate = 4
+    var shown_ended = 0
+    loop {
+        if ctx_get(c, CTX_RUN) != 1 { break }
+        if ctx_get(c, CTX_ERR) != 0 {
+            ui.state_set(value: VideoFrameState { frame: 0, percent: 0, pos_s: 0, dur_s: 0, dropped: dropped,
+                playing: -1, cmd_seq: applied_seq, cmd: CMD_NONE, cmd_arg: 0, err_code: ctx_get(c, CTX_ERR), link: "" })
+            return 0
+        }
+        // 1) 把 UI 线程上的命令搬进解码线程的上下文（按钮/拖动都走这里）
+        if ui.state_get_into(out: snap, cap: SNAP_BYTES) > 0 {
+            if LIBRARY_PREVIEW {
+                var gain = mem.read_i64_fast(addr: snap + offsetof(State, volume), len: 8)
+                if mem.read_i64_fast(addr: snap + offsetof(State, muted), len: 8) != 0 { gain = 0 }
+                sync.atomic_store(addr: c + CTX_GAIN * 8, value: clamp_pct(gain))
+                let rate = ctx_get(c, CTX_RATE)
+                if rate != shown_rate {
+                    shown_rate = rate
+                    ui.state_set(value: VideoRateState { speed: rate })
+                }
+            }
+            let cs = mem.read_i64_fast(addr: snap + OFF_CMD_SEQ, len: 8)
+            if cs != applied_seq {
+                applied_seq = cs
+                let command = mem.read_i64_fast(addr: snap + OFF_CMD, len: 8)
+                if command == CMD_STOP || command == CMD_SEEK || command == CMD_RESTART || command == CMD_RATE {
+                    taken = sync.atomic_load(addr: c + CTX_SEQ * 8)
+                    sync.atomic_store(addr: c + CTX_TAKEN * 8, value: taken)
+                }
+                // 连续拖动：新 seek 命令到达时置取消位，让解码线程正在进行的
+                // seek_to 丢帧循环立即中断（返回 -2），只定位到最终落点，
+                // 快速往返不会逐个重放中间位置。
+                if command == CMD_SEEK { ctx_set(c + CTX_CANCEL * 8, 1) }
+                ctx_set(c + CTX_CMD * 8, command)
+                ctx_set(c + CTX_CMD_ARG * 8, mem.read_i64_fast(addr: snap + OFF_CMD_ARG, len: 8))
+                sync.atomic_store(addr: c + CTX_CMD_SEQ * 8, value: cs)
+                sync.event_local_set(handle: ctx_get(c, CTX_EV_FREE))
+            }
+        }
+        ctx_set(c + CTX_HEARTBEAT * 8, now_us())
+        if LIBRARY_PREVIEW {
+            let ended = ctx_get(c, CTX_ENDED)
+            if ended != 0 && shown_ended == 0 {
+                ui.state_set(value: VideoEndState { playing: 0, percent: 100, pos_s: ctx_get(c, CTX_DUR) / rate })
+            }
+            shown_ended = ended
+        }
+        let primed = sync.atomic_load(addr: c + CTX_PRIMED * 8) != 0
+        let preview = primed == false && applied_seq == 0 && taken == 0 &&
+            sync.atomic_load(addr: c + CTX_START_PREVIEW * 8) == 1
+        if sync.atomic_load(addr: c + CTX_CMD_DONE * 8) != applied_seq || (primed == false && preview == false) {
+            time.sleep(ms: 4)
+            continue
+        }
+        let first = ctx_get(c, CTX_SEEK_FIRST)
+        if taken < first { taken = first }
+        let available = sync.atomic_load(addr: c + CTX_SEQ * 8)
+        let playhead = sync.atomic_load(addr: c + CTX_MASTER_POS * 8)
+        var published = taken
+        var last_due = 0
+        // 只合并已经过期的帧。未到时的槽继续由 UI 持有，最多检查四个。
+        while published < available {
+            let due = mem.read_i64_fast(addr: timestamps + (published % slots) * 8, len: 8)
+            if due > playhead { break }
+            last_due = due
+            published = published + 1
+            if preview { break }
+        }
+        if published != taken {
+            let late = (playhead - last_due) * 1000000 / rate
+            if late > ctx_get(c, CTX_MAX_LATE) { ctx_set(c + CTX_MAX_LATE * 8, late) }
+            dropped = dropped + published - taken - 1
+            ctx_set(c + CTX_DROPPED * 8, dropped)
+            let slot = (published - 1) % slots
+            let t0 = now_us()
+            // 在发布 TAKEN 之前归还旧像素。解码线程永远不能写当前显示的缓冲。
+            let previous = image.swap_pixels(handle: handle, pixels: ctx_get(c, CTX_RING + slot), pixel_bytes: frame_bytes)
+            if previous == 0 { ctx_set(c + CTX_ERR * 8, 1) continue }
+            ctx_set(c + (CTX_RING + slot) * 8, previous)
+            swap_us = swap_us + (now_us() - t0)
+            sync.atomic_store(addr: c + CTX_TAKEN * 8, value: published)
+            sync.event_local_set(handle: ctx_get(c, CTX_EV_FREE))
+            taken = published
+            ctx_set(c + CTX_SWAP_US * 8, swap_us)
+            ctx_set(c + CTX_FRAMES * 8, taken)
+            let dur = ctx_get(c, CTX_DUR)
+            var pct = 0
+            if dur > 0 { pct = (playhead * 100) / dur }
+            if pct > 100 { pct = 100 }
+            let st0 = now_us()
+            ui.state_set(value: VideoFrameState {
+                frame: handle,
+                percent: pct,
+                pos_s: (playhead / rate),
+                dur_s: (dur / rate),
+                dropped: dropped,
+                playing: playing_flag(c),
+                // **保留命令字段**：之前这里清零，导致按钮命令被下一帧覆盖，永远不生效。
+                cmd_seq: applied_seq,
+                cmd: mem.read_i64_fast(addr: snap + OFF_CMD, len: 8),
+                cmd_arg: mem.read_i64_fast(addr: snap + OFF_CMD_ARG, len: 8),
+                err_code: ctx_get(c, CTX_ERR),
+                link: ""
+            })
+            let st1 = now_us()
+            presents = presents + 1
+            ctx_set(c + CTX_N_PRESENT * 8, presents)
+            if presents == 1 && ctx_get(c, CTX_STATS) == 1 {
+                ctx_set(c + CTX_FIRST_SUBMIT_US * 8, st1 - ctx_get(c, CTX_OPEN_BEGIN_US))
+            }
+            if st1 - st0 > max_state_us { max_state_us = st1 - st0 }
+            if st1 - t0 > max_frame_us { max_frame_us = st1 - t0 }
+            ctx_set(c + CTX_T_PRESENT * 8, max_frame_us)
+            ctx_set(c + CTX_T_STATESET * 8, max_state_us)
+        }
+        if ctx_get(c, CTX_PLAYING) == 1 { yield } else { time.sleep(ms: 20) }
+    }
+    return 0
+}
+
+// ui_watchdog 用 OS 线程监控 UI 协程心跳：UI 线程被卡住时它能活下来并留下证据。
+fn ui_watchdog(c: i64) -> i64 {
+    var last = 0
+    var last_hb = 0
+    var worst = 0
+    loop {
+        if ctx_get(c, CTX_RUN) != 1 { break }
+        let hb = ctx_get(c, CTX_HEARTBEAT)
+        let t = now_us()
+        if hb != last_hb {
+            last_hb = hb
+            last = t
+        } else {
+            if last != 0 {
+                let stall = t - last
+                if stall > worst {
+                    worst = stall
+                    ctx_set(c + CTX_HB_STALL * 8, worst)
+                    if stall > 2000000 { trace(c: c, tag: "ui-stall", a: stall / 1000, b: ctx_get(c, CTX_SEQ)) }
+                }
+            }
+        }
+        time.sleep(ms: 100)
+    }
+    return 0
+}
+
+fn drop_main(c: i64, pathbuf: i64) -> i64 {
+    var applied = ctx_get(c, CTX_PICK_SEQ)
+    if applied != 0 { return 0 }
+    let selection = mem.alloc(size: SNAP_BYTES, flags: 3)
+    loop {
+        if ctx_get(c, CTX_RUN) != 1 { break }
+        if applied != 0 { break }
+        var n = ui.dropped_files_into(out: pathbuf, cap: 4095)
+        if n <= 0 && selection != 0 && ui.state_get_into(out: selection, cap: SNAP_BYTES) > 0 {
+            let open_cmd = mem.read_i64_fast(addr: selection + OFF_CMD, len: 8)
+            if LIBRARY_PREVIEW && open_cmd == CMD_PICK_LOCAL {
+                n = ui.pick_file_into(out: pathbuf, cap: 4095)
+                ui.state_set(value: VideoOpenState { cmd: CMD_NONE })
+            }
+            if LIBRARY_PREVIEW && open_cmd == CMD_OPEN_SAMPLE {
+                match sys.argv(0) {
+                    ok(exe) => {
+                        let sample = fs.path_join(base: fs.path_dir(path: exe), name: "video_reference.mp4")
+                        if fs.exists(sample) && text.len(sample) <= 4095 {
+                            n = text.len(sample)
+                            mem.copy(dst: pathbuf, src: text.addr(sample), len: n)
+                        }
+                    }
+                    err(e) => {}
+                }
+                ui.state_set(value: VideoOpenState { cmd: CMD_NONE })
+            }
+            if open_cmd == CMD_OPEN_LINK {
+                let address = mem.read_i64_fast(addr: selection + OFF_LINK_PTR, len: 8)
+                let length = mem.read_i64_fast(addr: selection + OFF_LINK_LEN, len: 8)
+                if address != 0 && length > 0 && length <= 4095 {
+                    let url = text.from_address(addr: address, len: length)
+                    if text.starts_with(url, "https://") || text.starts_with(url, "http://127.0.0.1:") {
+                        mem.copy(dst: pathbuf, src: address, len: length)
+                        n = length
+                    } else {
+                        ctx_set(c + CTX_ERR * 8, 21)
+                        break
+                    }
+                }
+            }
+        }
+        if n > 0 {
+            mem.write_u8_fast(addr: pathbuf + n, len: 1, value: 0)
+            ctx_set(c + CTX_PATH_PTR * 8, pathbuf)
+            ctx_set(c + CTX_PATH_LEN * 8, n)
+            applied = applied + 1
+            ctx_set(c + CTX_PICK_SEQ * 8, applied)
+        }
+        time.sleep(ms: 50)
+    }
+    if selection != 0 { mem.free(addr: selection, size: SNAP_BYTES) }
+    return 0
+}
+
+pure fn clamp_pct(value: i64) -> i64 {
+    if value < 0 { return 0 }
+    if value > 100 { return 100 }
+    return value
+}
+
+// 把目标秒换算成百分比（CMD_SEEK 的 cmd_arg 统一为 0..100 百分比）。
+// 拖动、±10s、重播跳转都走同一语义，避免多处单位混用。
+pure fn pct_of(seconds: i64, dur_s: i64) -> i64 {
+    if dur_s <= 0 { return 0 }
+    if seconds < 0 { return 0 }
+    let v = (seconds * 100) / dur_s
+    if v > 100 { return 100 }
+    return v
+}
+
+pure fn update(state: State, event: Event) -> State {
+    if state.cmd == CMD_OPEN_LINK || state.cmd == CMD_PICK_LOCAL || state.cmd == CMD_OPEN_SAMPLE { return state }
+    match event {
+        pick_local => {
+            if state.frame == 0 { return State { ..state, cmd: CMD_PICK_LOCAL } }
+            return state
+        }
+        open_sample => {
+            if state.frame == 0 { return State { ..state, cmd: CMD_OPEN_SAMPLE } }
+            return state
+        }
+        volume(value) => { return State { ..state, volume: clamp_pct(value), muted: false } }
+        mute => { return State { ..state, muted: state.muted == false } }
+        rate => {
+            if state.frame == 0 { return state }
+            var next = state.speed + 1
+            if next > 8 { next = 2 }
+            return State { ..state, cmd_seq: state.cmd_seq + 1, cmd: CMD_RATE, cmd_arg: next }
+        }
+        link_changed(value) => { return State { ..state, link: value } }
+        open_link => {
+            if state.frame == 0 && text.len(state.link) > 0 && text.len(state.link) <= 4095 {
+                return State { ..state, cmd: CMD_OPEN_LINK }
+            }
+            return state
+        }
+        play_pause => {
+            if state.playing == -1 { return state }
+            // 打开期间也接受暂停，解码线程启动后会消费此命令。
+            if state.playing == -2 {
+                return State { ..state, playing: 0, cmd_seq: state.cmd_seq + 1, cmd: CMD_PAUSE, cmd_arg: 0 }
+            }
+            if LIBRARY_PREVIEW && state.playing == 0 && state.percent >= 100 {
+                return State { ..state, playing: 1, cmd_seq: state.cmd_seq + 1, cmd: CMD_RESTART, cmd_arg: 0 }
+            }
+            var cmd = CMD_RESUME
+            if state.playing == 1 { cmd = CMD_PAUSE }
+            return State { ..state, playing: 1 - state.playing, cmd_seq: state.cmd_seq + 1, cmd: cmd, cmd_arg: 0 }
+        }
+        back => {
+            var step = 10
+            if LIBRARY_PREVIEW { step = 5 }
+            let pct = pct_of(state.pos_s - step, state.dur_s)
+            return State { ..state, cmd_seq: state.cmd_seq + 1, cmd: CMD_SEEK, cmd_arg: pct }
+        }
+        forward => {
+            var step = 10
+            if LIBRARY_PREVIEW { step = 5 }
+            let pct = pct_of(state.pos_s + step, state.dur_s)
+            return State { ..state, cmd_seq: state.cmd_seq + 1, cmd: CMD_SEEK, cmd_arg: pct }
+        }
+        // 连续拖动：进度条发出 0..100 的百分比。cmd_seq 单调递增，解码线程
+        // 只取“最新序号 + 当前 cmd_arg”，因此快速往返会自然合并为最终落点，
+        // 中间位置不会被重放（合并过期请求）。
+        seek(value) => {
+            let pct = clamp_pct(value)
+            return State { ..state, cmd_seq: state.cmd_seq + 1, cmd: CMD_SEEK, cmd_arg: pct }
+        }
+        stop => { return State { ..state, playing: 0, cmd_seq: state.cmd_seq + 1, cmd: CMD_STOP, cmd_arg: 0 } }
+        replay => { return State { ..state, playing: 1, cmd_seq: state.cmd_seq + 1, cmd: CMD_RESTART, cmd_arg: 0 } }
+    }
+}
+
+fn network_bytes(bridge: i64) -> i64 { return video.source_bridge_run(bridge) }
+
+fn main() -> i64 {
+    // 启动路径：命令行参数优先；没有参数就等窗口里的拖放（ui.dropped_files_into）。
+    var argv_path = ""
+    if sys.argc() >= 2 {
+        match sys.argv(1) {
+            ok(v) => { argv_path = v }
+            err(e) => { argv_path = "" }
+        }
+    }
+    // 上限 3840×2160（4K）：像素缓冲 frame_cap，帧环 2×frame_cap（按块自适应槽数）。
+    let frame_cap = 3840 * 2160 * 4
+    let c = mem.alloc(size: CTX_BYTES, flags: 3)
+    let tsarr = mem.alloc(size: 8 * RING_SLOTS, flags: 3)
+    let snap = mem.alloc(size: SNAP_BYTES, flags: 3)
+    let pathbuf = mem.alloc(size: 4096, flags: 3)
+    let info = mem.alloc(size: video.info_bytes(), flags: 3)
+    if c == 0 || tsarr == 0 || snap == 0 || pathbuf == 0 || info == 0 {
+        return 5
+    }
+    var i = 0
+    while i < CTX_BYTES {
+        ctx_set(c + i, 0)
+        i = i + 8
+    }
+    if text.len(argv_path) > 0 {
+        let n = text.len(argv_path)
+        if n > 4095 { return 5 }
+        mem.copy(dst: pathbuf, src: text.addr(argv_path), len: n)
+        mem.write_u8_fast(addr: pathbuf + n, len: 1, value: 0)
+        ctx_set(c + CTX_PATH_PTR * 8, pathbuf)
+        ctx_set(c + CTX_PATH_LEN * 8, n)
+        ctx_set(c + CTX_PICK_SEQ * 8, 1)
+    }
+    ctx_set(c + CTX_FRAME_CAP * 8, frame_cap)
+    ctx_set(c + CTX_SLOT_BYTES * 8, frame_cap * 2)
+    ctx_set(c + CTX_TS * 8, tsarr)
+    ctx_set(c + CTX_SLOTS * 8, RING_SLOTS)
+    ctx_set(c + CTX_INFO * 8, info)
+    ctx_set(c + CTX_HZ * 8, 44100)
+    ctx_set(c + CTX_GAIN * 8, initial_gain())
+    ctx_set(c + CTX_RATE * 8, 4)
+    ctx_set(c + CTX_EV_FREE * 8, sync.event_local_new(initial: 1))
+    ctx_set(c + CTX_CLOCK_BASE * 8, now_us())
+    if sys.argc() > 2 {
+        match sys.argv(2) {
+            ok(flag) => { if flag == "--stats" { ctx_set(c + CTX_STATS * 8, 1) } }
+            err(e) => { return 5 }
+        }
+    }
+    ctx_set(c + CTX_RUN * 8, 1)
+    var bridge = 0
+    var source_thread = 0
+    if text.len(argv_path) == 0 || text.starts_with(argv_path, "https://") || text.starts_with(argv_path, "http://127.0.0.1:") {
+        bridge = video.source_bridge_new(run_addr: c + CTX_RUN * 8)
+        if bridge == 0 { return 6 }
+        source_thread = thread.spawn(network_bytes, bridge)
+        if source_thread == 0 {
+            video.source_bridge_close(box: bridge, worker: 0)
+            return 6
+        }
+        ctx_set(c + CTX_MEDIA_BRIDGE * 8, bridge)
+    }
+    let dec_thread = thread.spawn(decoder_main, c)
+    let ui_job = spawn present_main(c, snap)
+    let drop_job = spawn drop_main(c, pathbuf)
+    var wd_thread = 0
+    if ctx_get(c, CTX_STATS) == 1 { wd_thread = thread.spawn(ui_watchdog, c) }
+    ui.app(title: "TZ Video Player", width: 960, height: 620,
+        initial_state: State { frame: 0, percent: 0, pos_s: 0, dur_s: 0, dropped: 0, playing: 1,
+            cmd_seq: 0, cmd: CMD_NONE, cmd_arg: 0, err_code: 0, link: "", volume: initial_gain(), muted: false, speed: 4, theater: false },
+        update: update, view: view)
+    ctx_set(c + CTX_RUN * 8, 0)
+    sync.event_local_set(handle: ctx_get(c, CTX_EV_FREE))
+    join(ui_job)
+    join(drop_job)
+    thread.join_handle(handle: dec_thread)
+    let source = ctx_get(c, CTX_NETWORK_SOURCE)
+    if source != 0 && ctx_get(c, CTX_STATS) == 1 {
+        let net_stats = mem.alloc(size: 48, flags: 3)
+        if net_stats != 0 {
+            media_net.url_stats(src: source, out: net_stats)
+            trace(c: c, tag: "network", a: mem.read_i64_fast(addr: net_stats, len: 8),
+                b: mem.read_i64_fast(addr: net_stats + 8, len: 8))
+            mem.free(addr: net_stats, size: 48)
+        }
+    }
+    video.source_bridge_close(box: bridge, worker: source_thread)
+    video.release_target(ctx_get(c, CTX_TARGET))
+    if ctx_get(c, CTX_STATS) == 1 { thread.join_handle(handle: wd_thread) }
+    trace(c: c, tag: "startup_us", a: ctx_get(c, CTX_FIRST_SUBMIT_US), b: 0)
+    trace(c: c, tag: "exit", a: ctx_get(c, CTX_FRAMES), b: ctx_get(c, CTX_DROPPED))
+    sync.event_local_close(handle: ctx_get(c, CTX_EV_FREE))
+    // 两个线程均已退出，表中仅含未交给 ui.app 的缓冲。
+    var slot = 0
+    while slot < RING_SLOTS {
+        let spare = ctx_get(c, CTX_RING + slot)
+        if spare != 0 { mem.free(addr: spare, size: ctx_get(c, CTX_FRAME_BYTES)) }
+        slot = slot + 1
+    }
+    // ui.app disposes the image in State on shutdown. Only an unpublished
+    // handle still belongs to the decoder.
+    if ctx_get(c, CTX_N_PRESENT) == 0 {
+        let pending = ctx_get(c, CTX_HANDLE)
+        if pending != 0 { image.dispose(pending) }
+    }
+    return 0
+}

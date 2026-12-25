@@ -1,0 +1,985 @@
+// AURA UI gallery — a native TZ showcase shaped after bin/ui2.html.
+// All component visuals live in aura/*.tz; State/Event/Update/View stay here.
+import std.ui
+import std.ui_select
+import std.ui_feedback
+import std.controls
+import std.text
+import std.mem
+import std.time
+import aura.tokens as tokens
+import aura.surface as surface
+import aura.button as button
+import aura.forms as forms
+import aura.input as input
+import aura.selection as selection
+import aura.status as status
+import aura.data as data
+import aura.navigation as navigation
+import aura.feedback as feedback
+import aura.table as table
+import aura.misc as misc
+import aura.motion as motion
+
+struct State {
+    dark: i64,
+    compact: bool,
+    menu_open: bool,
+    section: i64,
+    tab: i64,
+    tab_x: i64,
+    filter: i64,
+    chips_mask: i64,
+    date_index: i64,
+    segment: i64,
+    segment_x: i64,
+    switch_a: bool,
+    switch_b: bool,
+    switch_a_x: i64,
+    switch_b_x: i64,
+    check_a: bool,
+    check_b: bool,
+    radio: i64,
+    step: i64,
+    name: string,
+    name_error: string,
+    name_has_error: bool,
+    name_y: i64,
+    freq: string,
+    freq_y: i64,
+    err_code: string,
+    err_y: i64,
+    note: string,
+    search: string,
+    orbit_mode: i64,
+    slider: i64,
+    slider_x: i64,
+    ring_percent: i64,
+    page: i64,
+    accordion: i64,
+    toast_visible: bool,
+    toast_title: string,
+    toast_detail: string,
+    toast_opacity: i64,
+    toast_y: i64,
+    modal_open: bool,
+    modal_opacity: i64,
+    modal_offset: i64,
+    modal_backdrop: i64,
+    sheet_open: bool,
+    sheet_offset: i64,
+    sheet_backdrop: i64,
+    actions_open: bool,
+    actions_opacity: i64,
+    actions_backdrop: i64,
+    actions_offset: i64,
+    frame: i64,
+    spin: i64,
+    shimmer_x: i64,
+    spark: i64
+}
+
+struct FramePulse { frame: i64, spin: i64, shimmer_x: i64 }
+
+enum Event {
+    toggle_theme, toggle_menu, close_menu, compact_view, wide_view,
+    nav(i64), tab(i64), filter(i64), segment(i64), pick_date(i64),
+    chip_remove(i64), chip_reset,
+    toggle_switch_a, toggle_switch_b, toggle_check_a, toggle_check_b, radio(i64),
+    step_down, step_up, slider(i64),
+    edit_name(string), submit_name, edit_freq(string), edit_err(string),
+    edit_note(string), edit_search(string), search_submit, clear_search, cycle_mode,
+    page(i64), page_prev, page_next,
+    accordion_toggle(i64),
+    show_toast, hide_toast, row_notice(i64),
+    open_modal, close_modal, accept_modal,
+    open_sheet, close_sheet,
+    open_actions, close_actions, action_pick(i64),
+    frame_tick, spark_fire
+}
+
+pure fn label_pos(value: string) -> i64 {
+    if value == "" { return 15 }
+    return -10
+}
+
+pure fn clamp_i64(value: i64, low: i64, high: i64) -> i64 {
+    if value < low { return low }
+    if value > high { return high }
+    return value
+}
+
+pure fn next_mode(value: i64) -> i64 {
+    if value >= 2 { return 0 }
+    return value + 1
+}
+
+pure fn mode_label(value: i64) -> string {
+    if value == 0 { return "轨道模式 A" }
+    if value == 1 { return "轨道模式 B" }
+    return "深空模式"
+}
+
+pure fn orbit_trip_check(value: string, message: string) -> string {
+    return ui_feedback.required_error(value: value, message: message)
+}
+
+pure fn reset_modal(state: State) -> State {
+    return State { ..state, modal_open: false, modal_opacity: 0, modal_offset: 24, modal_backdrop: 0 }
+}
+
+pure fn open_modal_state(state: State) -> State {
+    return State { ..state, modal_open: true, modal_opacity: 255, modal_offset: 0, modal_backdrop: 255 }
+}
+
+pure fn reset_sheet(state: State) -> State {
+    return State { ..state, sheet_open: false, sheet_offset: 600, sheet_backdrop: 0 }
+}
+
+pure fn open_sheet_state(state: State) -> State {
+    return State { ..state, sheet_open: true, sheet_offset: 0, sheet_backdrop: 255 }
+}
+
+pure fn reset_actions(state: State) -> State {
+    return State { ..state, actions_open: false, actions_opacity: 0, actions_backdrop: 0, actions_offset: 600 }
+}
+
+pure fn open_actions_state(state: State) -> State {
+    return State { ..state, actions_open: true, actions_opacity: 255, actions_backdrop: 255, actions_offset: 0 }
+}
+
+pure fn pop_toast(state: State, title: string, detail: string) -> State {
+    return State { ..state, toast_visible: true, toast_title: title, toast_detail: detail, toast_opacity: 255, toast_y: 0 }
+}
+
+pure fn update(state: State, event: Event) -> State {
+    match event {
+        toggle_theme => {
+            if state.dark == 0 { return State { ..state, dark: 1 } }
+            return State { ..state, dark: 0 }
+        }
+        toggle_menu => { return State { ..state, menu_open: state.menu_open == false } }
+        close_menu => { return State { ..state, menu_open: false } }
+        compact_view => { return State { ..state, compact: true, menu_open: false } }
+        wide_view => { return State { ..state, compact: false, menu_open: false } }
+        nav(index) => {
+            if index < 0 || index > 9 { return state }
+            return State { ..state, section: index, menu_open: false }
+        }
+        tab(index) => {
+            if index < 0 || index > 2 { return state }
+            return State { ..state, tab: index, tab_x: navigation.tabs_offset(index: index) }
+        }
+        filter(index) => {
+            if index < 0 || index > 3 { return state }
+            return State { ..state, filter: index }
+        }
+        segment(index) => {
+            if index < 0 || index > 2 { return state }
+            return State { ..state, segment: index, segment_x: controls.segment_offset(index: index) }
+        }
+        pick_date(index) => {
+            if index < 0 || index > 5 { return state }
+            return State { ..state, date_index: index }
+        }
+        chip_remove(index) => {
+            return State { ..state, chips_mask: ui_select.remove(mask: state.chips_mask, index: index) }
+        }
+        chip_reset => { return State { ..state, chips_mask: 3 } }
+        toggle_switch_a => {
+            let v = state.switch_a == false
+            return State { ..state, switch_a: v, switch_a_x: forms.toggle_offset(checked: v) }
+        }
+        toggle_switch_b => {
+            let v = state.switch_b == false
+            return State { ..state, switch_b: v, switch_b_x: forms.toggle_offset(checked: v) }
+        }
+        toggle_check_a => { return State { ..state, check_a: state.check_a == false } }
+        toggle_check_b => { return State { ..state, check_b: state.check_b == false } }
+        radio(value) => {
+            if value < 0 || value > 1 { return state }
+            return State { ..state, radio: value }
+        }
+        step_down => {
+            let next = forms.step(value: state.step, low: 0, high: 9, direction: -1)
+            return State { ..state, step: next }
+        }
+        step_up => {
+            let next = forms.step(value: state.step, low: 0, high: 9, direction: 1)
+            return State { ..state, step: next }
+        }
+        slider(value) => {
+            let v = clamp_i64(value: value, low: 0, high: 100)
+            return State { ..state, slider: v, slider_x: forms.slider_offset(value: v, steps: 100) }
+        }
+        edit_name(value) => {
+            return State { ..state, name: value, name_error: "", name_has_error: false, name_y: label_pos(value: value) }
+        }
+        submit_name => {
+            let err = orbit_trip_check(value: state.name, message: "请输入指令代号")
+            if err != "" { return State { ..state, name_error: err, name_has_error: true } }
+            return State { ..state, name_error: "", name_has_error: false }
+        }
+        edit_freq(value) => { return State { ..state, freq: value, freq_y: label_pos(value: value) } }
+        edit_err(value) => { return State { ..state, err_code: value, err_y: label_pos(value: value) } }
+        edit_note(value) => { return State { ..state, note: value } }
+        edit_search(value) => { return State { ..state, search: value } }
+        search_submit => {
+            if state.search == "" { return state }
+            let next = pop_toast(state: state, title: "搜索已提交", detail: state.search)
+            return next
+        }
+        clear_search => { return State { ..state, search: "" } }
+        cycle_mode => { return State { ..state, orbit_mode: next_mode(value: state.orbit_mode) } }
+        page(value) => {
+            if value < 1 || value > 24 { return state }
+            return State { ..state, page: value }
+        }
+        page_prev => { return State { ..state, page: clamp_i64(value: state.page - 1, low: 1, high: 24) } }
+        page_next => { return State { ..state, page: clamp_i64(value: state.page + 1, low: 1, high: 24) } }
+        accordion_toggle(index) => {
+            if state.accordion == index { return State { ..state, accordion: -1 } }
+            return State { ..state, accordion: index }
+        }
+        show_toast => {
+            let next = pop_toast(state: state, title: "同步完成", detail: "全部 4 颗中继卫星握手完成。")
+            return next
+        }
+        hide_toast => {
+            return State { ..state, toast_visible: false, toast_opacity: 0, toast_y: -24 }
+        }
+        row_notice(index) => {
+            if index == 0 { let next = pop_toast(state: state, title: "量子链路", detail: "4 颗中继卫星 · 传输中") return next }
+            if index == 1 { let next = pop_toast(state: state, title: "反应堆核心", detail: "输出 4.2 TW · 在线") return next }
+            if index == 2 { let next = pop_toast(state: state, title: "引力锚", detail: "漂移 0.003° · 警报") return next }
+            if index == 3 { let next = pop_toast(state: state, title: "已复制配置", detail: "当前轨道参数已加入剪贴板占位") return next }
+            let next = pop_toast(state: state, title: "预约窗口", detail: "15 日 · 04:00–06:00 UTC")
+            return next
+        }
+        open_modal => { let next = open_modal_state(state: state) return next }
+        close_modal => { let next = reset_modal(state: state) return next }
+        accept_modal => {
+            let base = reset_modal(state: state)
+            let fired = State { ..base, spark: state.spark + 1 }
+            let next = pop_toast(state: fired, title: "序列已注入", detail: "引擎预热中 · 4.2s 后点火")
+            return next
+        }
+        open_sheet => { let next = open_sheet_state(state: state) return next }
+        close_sheet => { let next = reset_sheet(state: state) return next }
+        open_actions => { let next = open_actions_state(state: state) return next }
+        close_actions => { let next = reset_actions(state: state) return next }
+        frame_tick => { return state }
+        spark_fire => { return State { ..state, spark: state.spark + 1 } }
+        action_pick(index) => {
+            let base = reset_actions(state: state)
+            if index == 0 {
+                let fired = State { ..base, spark: state.spark + 1 }
+                let next = pop_toast(state: fired, title: "预约跃迁窗口", detail: "15 日 · 04:00–06:00")
+                return next
+            }
+            if index == 1 { let next = pop_toast(state: base, title: "复制配置", detail: "配置 JSON 占位") return next }
+            if index == 2 { let next = pop_toast(state: base, title: "导出日志", detail: "最近 24 小时") return next }
+            let next = pop_toast(state: base, title: "终止序列", detail: "回滚至待机状态")
+            return next
+        }
+    }
+}
+
+pure fn section_index(index: i64) -> string {
+    if index == 0 { return "01" }
+    if index == 1 { return "02" }
+    if index == 2 { return "03" }
+    if index == 3 { return "04" }
+    if index == 4 { return "05" }
+    if index == 5 { return "06" }
+    if index == 6 { return "07" }
+    if index == 7 { return "08" }
+    if index == 8 { return "09" }
+    return "10"
+}
+
+pure fn section_title(index: i64) -> string {
+    if index == 0 { return "设计令牌" }
+    if index == 1 { return "导航" }
+    if index == 2 { return "按钮" }
+    if index == 3 { return "表单" }
+    if index == 4 { return "选择" }
+    if index == 5 { return "卡片与数据展示" }
+    if index == 6 { return "状态" }
+    if index == 7 { return "反馈" }
+    if index == 8 { return "数据表" }
+    return "杂项"
+}
+
+pure fn tab_pane(index: i64) -> string {
+    if index == 0 { return "遥测数据流正常 · 延迟 12ms · 4 颗卫星在线。" }
+    if index == 1 { return "姿态四元数已归一化 · 漂移 0.001°。" }
+    return "反应堆输出 62% · 备用回路待命。"
+}
+
+pure fn theme_symbol(dark: i64) -> string {
+    if dark != 0 { return "☀" }
+    return "◐"
+}
+
+pure fn nav_label(index: i64) -> string {
+    if index == 0 { return "令牌 Tokens" }
+    if index == 1 { return "导航 Navigation" }
+    if index == 2 { return "按钮 Buttons" }
+    if index == 3 { return "表单 Forms" }
+    if index == 4 { return "选择 Selection" }
+    if index == 5 { return "卡片与数据 Cards" }
+    if index == 6 { return "状态 Status" }
+    if index == 7 { return "反馈 Feedback" }
+    if index == 8 { return "表格 Table" }
+    return "杂项 Misc"
+}
+
+pure fn sidebar(state: State) -> View {
+    return ui.column(width: Size.fill, height: Size.fill, gap: 10.0, padding: ui.insets_lr(18.0, 18.0), children: [
+        ui.column(width: Size.fill, gap: 8.0, children: [
+            ui.row(width: Size.fill, height: Size.fixed(46.0), gap: 10.0, align: Align.center,
+                padding: ui.insets_lr(10.0, 10.0), children: [
+                ui.text(value: "◆", width: Size.auto, height: Size.fixed(22.0), align: Align.center,
+                    style: TextStyle { size: 15.0, weight: FontWeight.bold,
+                        color: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)) }),
+                ui.text(value: "AURA", width: Size.auto, height: Size.fixed(26.0),
+                    style: TextStyle { size: 18.0, weight: FontWeight.bold,
+                        color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) }),
+                ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, child: ui.text(value: "")),
+                ui.text(value: "v1.0", width: Size.auto, height: Size.fixed(16.0), align: Align.center,
+                    style: TextStyle { size: 10.0,
+                        color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+            ]),
+            ui.column(width: Size.fill, gap: 2.0, children: [
+                navigation.side_item(index: "01", label: "令牌 Tokens", active: state.section == 0, action: nav(0)),
+                navigation.side_item(index: "02", label: "导航 Navigation", active: state.section == 1, action: nav(1)),
+                navigation.side_item(index: "03", label: "按钮 Buttons", active: state.section == 2, action: nav(2)),
+                navigation.side_item(index: "04", label: "表单 Forms", active: state.section == 3, action: nav(3)),
+                navigation.side_item(index: "05", label: "选择 Selection", active: state.section == 4, action: nav(4)),
+                navigation.side_item(index: "06", label: "卡片与数据 Cards", active: state.section == 5, action: nav(5)),
+                navigation.side_item(index: "07", label: "状态 Status", active: state.section == 6, action: nav(6)),
+                navigation.side_item(index: "08", label: "反馈 Feedback", active: state.section == 7, action: nav(7)),
+                navigation.side_item(index: "09", label: "表格 Table", active: state.section == 8, action: nav(8)),
+                navigation.side_item(index: "10", label: "杂项 Misc", active: state.section == 9, action: nav(9))
+            ])
+        ]),
+        ui.box(width: Size.fill, height: Size.fill, border_width: 0.0, child: ui.text(value: "")),
+        ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0,
+            background: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)), child: ui.text(value: "")),
+        ui.text(value: "AURA UI © 2026 · FUTURES WHITE", width: Size.fill, height: Size.fixed(18.0),
+            padding: ui.insets_lr(10.0, 0.0),
+            style: TextStyle { size: 9.5, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+    ])
+}
+
+pure fn sidebar_panel(state: State) -> View {
+    return ui.box(width: Size.fixed(250.0), height: Size.fill, border_width: 1.0,
+        border_edges: BorderEdges { right: true },
+        border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+        background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+        child: sidebar(state: state))
+}
+
+pure fn topbar(state: State) -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(64.0), border_width: 1.0,
+        border_edges: BorderEdges { bottom: true },
+        border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+        background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+        padding: ui.insets_lr(18.0, 18.0),
+        child: ui.row(width: Size.fill, height: Size.fill, gap: 12.0, align: Align.center, children: [
+            ui.if(condition: state.compact, child: button.tool_button(symbol: "☰", description: "打开导航", action: Event.toggle_menu)),
+            ui.column(width: Size.fill, gap: 0.0, children: [
+                ui.text(value: "AURA UI", width: Size.fill, height: Size.fixed(21.0),
+                    style: TextStyle { size: 14.0, weight: FontWeight.semibold,
+                        color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) }),
+                ui.text(value: "COMPLETE EDITION", width: Size.fill, height: Size.fixed(15.0),
+                    style: TextStyle { size: 9.5, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+            ]),
+            ui.if(condition: state.compact == false, child: ui.box(width: Size.fixed(280.0),
+                child: input.search(value: state.search, placeholder: "搜索组件…",
+                    changed: Event.edit_search, submit: Event.search_submit, clear: Event.clear_search))),
+            button.tool_button(symbol: theme_symbol(dark: state.dark), description: "切换主题", action: Event.toggle_theme)
+        ]))
+}
+
+pure fn content(state: State) -> View {
+    return ui.scroll(width: Size.fill, height: Size.fill, axis: "vertical",
+        child: ui.column(width: Size.fill, gap: 20.0, padding: ui.insets_all(22.0), children: [
+            surface.hero(tag: "COMPLETE EDITION · RESPONSIVE · DUAL THEME",
+                title: "Aura Design System",
+                detail: "白色太空舱中的精密仪器。桌面 · 平板 · 手机三态响应，昼 / 夜双主题令牌，收录全部组件。"),
+            surface.section(index: section_index(index: state.section), title: section_title(index: state.section)),
+            section_view(state: state)
+        ]))
+}
+
+pure fn panel_box(width: f64, content: View) -> View {
+    return ui.box(width: Size.fill, height: Size.auto, child: content)
+}
+
+pure fn swatch_item(label: string, color: Color) -> View {
+    return ui.box(width: Size.fixed(104.0), height: Size.fixed(84.0), child: misc.swatch_card(label: label, color: color))
+}
+
+pure fn tokens_section() -> View {
+    return ui.column(width: Size.fill, gap: 18.0, children: [
+        panel_box(width: 460.0, content: surface.panel(title: "COLOR", children: [
+            ui.row(width: Size.fill, gap: 8.0, wrap: true, height: Size.auto, children: [
+                swatch_item(label: "bg", color: ui.rgb(r: 244, g: 246, b: 250, dark: ui.rgb(r: 7, g: 11, b: 20))),
+                swatch_item(label: "surface", color: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42))),
+                swatch_item(label: "ink-1", color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250))),
+                swatch_item(label: "ink-2", color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189))),
+                swatch_item(label: "ink-3", color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135))),
+                swatch_item(label: "accent", color: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255))),
+                swatch_item(label: "ok", color: ui.rgb(r: 16, g: 185, b: 129, dark: ui.rgb(r: 52, g: 211, b: 153))),
+                swatch_item(label: "warn", color: ui.rgb(r: 245, g: 158, b: 11, dark: ui.rgb(r: 251, g: 191, b: 36))),
+                swatch_item(label: "err", color: ui.rgb(r: 239, g: 68, b: 68, dark: ui.rgb(r: 248, g: 113, b: 113)))
+            ])
+        ])),
+        panel_box(width: 380.0, content: surface.panel(title: "TYPE & SHAPE", children: [
+            ui.text(value: "Space Grotesk 700", width: Size.fill, height: Size.fixed(38.0),
+                style: TextStyle { size: 29.0, weight: FontWeight.bold,
+                    color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) }),
+            ui.text(value: "Inter — 界面正文与控件（TZ 使用系统字体）", width: Size.fill, height: Size.fixed(24.0),
+                style: TextStyle { size: 15.0, weight: FontWeight.semibold,
+                    color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) }),
+            ui.text(value: "JetBrains Mono — 数据 / 标签 / 编号", width: Size.fill, height: Size.fixed(22.0),
+                style: TextStyle { size: 13.0, color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) }),
+            ui.row(width: Size.fill, height: Size.fixed(54.0), gap: 12.0, align: Align.center, children: [
+                radius_tile(label: "10", radius: 10.0),
+                radius_tile(label: "14", radius: 14.0),
+                radius_tile(label: "22", radius: 22.0)
+            ])
+        ]))
+    ])
+}
+
+pure fn radius_tile(label: string, radius: f64) -> View {
+    return ui.box(width: Size.fixed(48.0), height: Size.fixed(48.0), radius: radius, border_width: 1.0,
+        background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)),
+        border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+        child: ui.stack(width: Size.fill, height: Size.fill, align: Align.center, children: [
+            ui.text(value: label, style: TextStyle { size: 10.0,
+                color: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 149, g: 190, b: 255)) })
+        ]))
+}
+
+pure fn navigation_section(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 18.0, children: [
+        panel_box(width: 380.0, content: surface.panel(title: "BREADCRUMB · PAGINATION", children: [
+            navigation.breadcrumb(entries: [
+                navigation.crumb(label: "舰桥", action: row_notice(3)),
+                navigation.crumb_sep(),
+                navigation.crumb(label: "舰队", action: row_notice(4)),
+                navigation.crumb_sep(),
+                navigation.crumb_current(label: "引力锚")
+            ]),
+            ui.box(width: Size.fill, height: Size.fixed(8.0), border_width: 0.0, child: ui.text(value: "")),
+            ui.row(width: Size.fill, gap: 6.0, wrap: true, height: Size.auto, align: Align.start, children: [
+                navigation.page_button(label: "‹", selected: false, action: Event.page_prev),
+                navigation.page_button(label: "1", selected: state.page == 1, action: page(1)),
+                navigation.page_button(label: "2", selected: state.page == 2, action: page(2)),
+                navigation.page_button(label: "3", selected: state.page == 3, action: page(3)),
+                ui.box(width: Size.fixed(24.0), height: Size.fixed(36.0), border_width: 0.0,
+                    child: ui.stack(width: Size.fill, height: Size.fill, align: Align.center, children: [
+                        ui.text(value: "…", style: TextStyle { size: 12.0,
+                            color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+                    ])),
+                navigation.page_button(label: "24", selected: state.page == 24, action: page(24)),
+                navigation.page_button(label: "›", selected: false, action: Event.page_next)
+            ])
+        ])),
+        panel_box(width: 380.0, content: surface.panel(title: "TABS", children: [
+            navigation.sliding_tabs(offset: state.tab_x,
+                first: "遥测", second: "姿态", third: "能源",
+                left: tab(0), middle: tab(1), right: tab(2)),
+            ui.text(value: tab_pane(index: state.tab), width: Size.fill, height: Size.auto,
+                padding: ui.insets_lr(2.0, 2.0),
+                style: TextStyle { size: 13.5, color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) })
+        ])),
+        panel_box(width: 380.0, content: surface.panel(title: "LIST MENU", children: [
+            ui.box(width: Size.fill, radius: tokens.R_M, border_width: 1.0,
+                background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+                border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+                padding: ui.insets_all(4.0),
+                child: ui.column(width: Size.fill, gap: 0.0, children: [
+                    data.list_row_badge(icon: "◈", title: "量子链路", detail: "4 颗中继卫星", badge: "传输中", tone: 0, action: row_notice(0)),
+                    surface.divider(),
+                    data.list_row_badge(icon: "◉", title: "反应堆核心", detail: "输出 4.2 TW", badge: "在线", tone: 1, action: row_notice(1)),
+                    surface.divider(),
+                    data.list_row_badge(icon: "◎", title: "引力锚", detail: "漂移 0.003°", badge: "警报", tone: 3, action: row_notice(2))
+                ]))
+        ]))
+    ])
+}
+
+pure fn buttons_section(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 18.0, children: [
+        panel_box(width: 460.0, content: surface.panel(title: "VARIANTS · SIZES · STATES", children: [
+            ui.row(width: Size.fill, gap: 12.0, wrap: true, height: Size.auto, align: Align.start, children: [
+                button.primary(label: "发射 →", action: Event.spark_fire),
+                button.glass(label: "校准", action: Event.show_toast),
+                button.soft(label: "软强调", action: Event.show_toast),
+                button.ghost(label: "跳过", action: Event.show_toast),
+                button.danger(label: "终止", action: Event.open_modal),
+                button.disabled(label: "禁用")
+            ]),
+            ui.text(value: "SIZES", width: Size.fill, height: Size.fixed(18.0),
+                style: TextStyle { size: 10.5, weight: FontWeight.semibold,
+                    color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) }),
+            ui.row(width: Size.fill, gap: 12.0, wrap: true, height: Size.auto, align: Align.start, children: [
+                button.primary_sm(label: "Small", action: Event.show_toast),
+                button.primary(label: "Default", action: Event.show_toast),
+                button.primary_lg(label: "Large", action: Event.show_toast)
+            ]),
+            ui.text(value: "STATES & ICON", width: Size.fill, height: Size.fixed(18.0),
+                style: TextStyle { size: 10.5, weight: FontWeight.semibold,
+                    color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) }),
+            ui.row(width: Size.fill, gap: 12.0, wrap: true, height: Size.auto, align: Align.start, children: [
+                button.loading_button(label: "注入中", action: Event.show_toast),
+                button.icon_button(symbol: "⚙", description: "设置", action: Event.show_toast),
+                button.icon_button_sm(symbol: "☆", description: "收藏", action: Event.show_toast),
+                button.soft_sm(label: "＋ 新增", action: Event.show_toast),
+                button.soft_sm(label: "保存预设", action: Event.show_toast)
+            ])
+        ])),
+        ui.box(width: Size.fixed(340.0), height: Size.auto, child: surface.panel(title: "FAB · KEYBOARD", children: [
+            ui.text(value: "右下角悬浮按钮点击打开底部手势面板；悬停与过渡由 Style Transition 提供，连续旋转动画由宿主帧驱动。",
+                width: Size.fill, height: Size.auto,
+                style: TextStyle { size: 13.0, color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) }),
+            ui.row(width: Size.fill, gap: 10.0, wrap: true, height: Size.auto, align: Align.start, children: [
+                button.primary(label: "打开 Bottom Sheet", action: Event.open_sheet),
+                button.primary_sm(label: "打开 Action Sheet", action: Event.open_actions)
+            ]),
+            ui.text(value: "KEYBOARD", width: Size.fill, height: Size.fixed(18.0),
+                style: TextStyle { size: 10.5, weight: FontWeight.semibold,
+                    color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) }),
+            ui.row(width: Size.fill, gap: 8.0, wrap: true, height: Size.auto, align: Align.start, children: [
+                misc.kbd(label: "⌘"), misc.kbd(label: "K"), misc.kbd(label: "Esc"),
+                misc.kbd(label: "Space"), misc.kbd(label: "Tab")
+            ])
+        ]))
+    ])
+}
+
+pure fn forms_section(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 18.0, children: [
+        panel_box(width: 420.0, content: surface.panel(title: "INPUTS", children: [
+            input.field(label: "指令代号", value: state.name, placeholder: "输入指令代号",
+                hint: "Enter 或失焦提交校验", error: state.name_error, has_error: state.name_has_error,
+                label_y: state.name_y, changed: Event.edit_name, submit: Event.submit_name),
+            input.field(label: "信标频率", value: state.freq, placeholder: "1420.405 MHz",
+                hint: "", error: "", has_error: false, label_y: state.freq_y,
+                changed: Event.edit_freq, submit: Event.submit_name),
+            input.field(label: "错误态", value: state.err_code, placeholder: "ERR-77",
+                hint: "", error: "✕ 坐标超出走廊范围", has_error: true, label_y: state.err_y,
+                changed: Event.edit_err, submit: Event.submit_name),
+            ui.column(width: Size.fill, gap: 6.0, children: [
+                ui.text(value: "任务备注", width: Size.fill, height: Size.fixed(18.0),
+                    style: TextStyle { size: 11.0, weight: FontWeight.semibold,
+                        color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) }),
+                input.textarea(value: state.note, placeholder: "任务备注", disabled: false, changed: Event.edit_note)
+            ]),
+            input.select(label: mode_label(value: state.orbit_mode), error: false, disabled: false, action: Event.cycle_mode),
+            input.search(value: state.search, placeholder: "搜索…",
+                changed: Event.edit_search, submit: Event.search_submit, clear: Event.clear_search)
+        ])),
+        ui.box(width: Size.fixed(380.0), height: Size.auto, child: surface.panel(title: "CONTROLS", children: [
+            forms.sliding_toggle(label: "跃迁引擎待命", checked: state.switch_a, offset: state.switch_a_x, action: Event.toggle_switch_a),
+            forms.sliding_toggle(label: "深空信标广播", checked: state.switch_b, offset: state.switch_b_x, action: Event.toggle_switch_b),
+            forms.checkbox(label: "自动导航锁定", checked: state.check_a, action: Event.toggle_check_a),
+            forms.checkbox(label: "自动校验频率", checked: state.check_b, action: Event.toggle_check_b),
+            forms.radio(label: "轨道模式 A", selected: state.radio == 0, action: radio(0)),
+            forms.radio(label: "轨道模式 B", selected: state.radio == 1, action: radio(1)),
+            ui.row(width: Size.fill, height: Size.fixed(40.0), gap: 12.0, align: Align.center, children: [
+                forms.stepper(value: state.step, low: 0, high: 9, decrease: Event.step_down, increase: Event.step_up),
+                ui.text(value: "目标数量 0 – 9", width: Size.fill, height: Size.fill, align: Align.center,
+                    style: TextStyle { size: 12.5, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+            ]),
+            ui.row(width: Size.fill, height: Size.fixed(36.0), gap: 10.0, align: Align.center, children: [
+                ui.box(width: Size.fill, height: Size.fixed(40.0), border_width: 0.0,
+                    child: forms.slider(value: state.slider, steps: 100,
+                        offset: state.slider_x, changed: slider(state.slider))),
+                ui.text(value: "${state.slider}%", width: Size.fixed(46.0), height: Size.fixed(24.0), align: Align.end,
+                    style: TextStyle { size: 12.5, weight: FontWeight.semibold,
+                        color: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 149, g: 190, b: 255)) })
+            ])
+        ]))
+    ])
+}
+
+pure fn selection_section(state: State) -> View {
+    return surface.panel(title: "SEGMENTED · CHIPS · DATE", children: [
+        ui.row(width: Size.fill, gap: 12.0, wrap: true, height: Size.auto, align: Align.start, children: [
+            selection.sliding_three(offset: state.segment_x,
+                first: "2D", second: "3D", third: "线框",
+                left: segment(0), middle: segment(1), right: segment(2)),
+            ui.text(value: "分段选择滑动块复用 controls.segment_offset 与 transition_ms 190 过渡",
+                width: Size.fill, height: Size.fixed(22.0),
+                style: TextStyle { size: 12.5, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+        ]),
+        ui.text(value: "FILTER CHIPS", width: Size.fill, height: Size.fixed(18.0),
+            style: TextStyle { size: 10.5, weight: FontWeight.semibold,
+                color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) }),
+        selection.chips(entries: [
+            selection.filter(label: "全部", selected: state.filter == 0, action: filter(0)),
+            selection.filter(label: "遥测", selected: state.filter == 1, action: filter(1)),
+            selection.filter(label: "跃迁", selected: state.filter == 2, action: filter(2)),
+            selection.filter(label: "能源", selected: state.filter == 3, action: filter(3))
+        ]),
+        ui.text(value: "TAG CHIPS · REMOVE", width: Size.fill, height: Size.fixed(18.0),
+            style: TextStyle { size: 10.5, weight: FontWeight.semibold,
+                color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) }),
+        ui.row(width: Size.fill, gap: 8.0, wrap: true, height: Size.auto, align: Align.start, children: [
+            ui.if(condition: ui_select.selected(mask: state.chips_mask, index: 0), child:
+                selection.tag_chip(label: "量子链路", remove: chip_remove(0))),
+            ui.if(condition: ui_select.selected(mask: state.chips_mask, index: 1), child:
+                selection.tag_chip(label: "引力锚", remove: chip_remove(1))),
+            ui.if(condition: state.chips_mask == 0, child: ui.text(value: "标签已清空（bitmask=${state.chips_mask}）",
+                width: Size.auto, height: Size.fixed(24.0), align: Align.center,
+                style: TextStyle { size: 12.0, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })),
+            button.soft_sm(label: "恢复标签", action: Event.chip_reset)
+        ]),
+        ui.text(value: "DATE STRIP", width: Size.fill, height: Size.fixed(18.0),
+            style: TextStyle { size: 10.5, weight: FontWeight.semibold,
+                color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) }),
+        selection.date_strip(entries: [
+            selection.date_chip(weekday: "TUE", day: "14", selected: state.date_index == 0, action: pick_date(0)),
+            selection.date_chip(weekday: "WED", day: "15", selected: state.date_index == 1, action: pick_date(1)),
+            selection.date_chip(weekday: "THU", day: "16", selected: state.date_index == 2, action: pick_date(2)),
+            selection.date_chip(weekday: "FRI", day: "17", selected: state.date_index == 3, action: pick_date(3)),
+            selection.date_chip(weekday: "SAT", day: "18", selected: state.date_index == 4, action: pick_date(4)),
+            selection.date_chip(weekday: "SUN", day: "19", selected: state.date_index == 5, action: pick_date(5))
+        ])
+    ])
+}
+
+pure fn cards_section() -> View {
+    return ui.column(width: Size.fill, gap: 16.0, children: [
+        ui.row(width: Size.fill, gap: 16.0, wrap: true, height: Size.auto, align: Align.start, children: [
+            ui.box(width: Size.fixed(230.0), height: Size.fixed(146.0), child: data.hero_card(tag: "QUANTUM LINK", value: "1,420.4", unit: "MHz",
+                detail: "◈ LINK STABLE · 0.3% DRIFT", height: 146.0)),
+            ui.box(width: Size.fixed(230.0), height: Size.fixed(146.0), child: data.stat_card(label: "INTEGRITY", value: "98.4", unit: "%",
+                delta: "▲ 2.1% / 24H", height: 146.0))
+        ]),
+        ui.row(width: Size.fill, gap: 16.0, wrap: true, height: Size.auto, align: Align.start, children: [
+            ui.box(width: Size.fixed(230.0), height: Size.fixed(172.0), child: data.stat_card(label: "REACTOR", value: "4.2", unit: "TW",
+                delta: "▲ NOMINAL", height: 172.0)),
+            ui.box(width: Size.fixed(230.0), height: Size.fixed(172.0), child: data.info_card(icon: "◈", title: "量子链路",
+                detail: "跨星区纠缠通信，延迟低于光速极限的 0.3%。", tone: 0, height: 172.0))
+        ]),
+        ui.row(width: Size.fill, gap: 16.0, wrap: true, height: Size.auto, align: Align.start, children: [
+            ui.box(width: Size.fixed(230.0), height: Size.fixed(172.0), child: data.info_card(icon: "◉", title: "引力锚定",
+                detail: "微重力环境下姿态漂移 < 0.002°。", tone: 1, height: 172.0)),
+            ui.box(width: Size.fixed(230.0), height: Size.fixed(172.0), child: data.info_card(icon: "◐", title: "生命维持",
+                detail: "O₂ 循环系统，覆盖 A–C 全部舱段。", tone: 2, height: 172.0))
+        ]),
+        ui.row(width: Size.fill, gap: 16.0, wrap: true, height: Size.auto, align: Align.start, children: [
+            ui.box(width: Size.fixed(230.0), height: Size.fixed(156.0), child: surface.card(children: [
+                surface.panel_title(label: "AVATAR STACK"),
+                data.avatar_stack(
+                    first: data.avatar(initials: "LC", tone: 0),
+                    second: data.avatar(initials: "MK", tone: 1),
+                    third: data.avatar(initials: "AR", tone: 2),
+                    more: data.avatar_more(label: "+9")),
+                button.soft_sm(label: "呼叫全舰", action: Event.show_toast)
+            ]))
+        ])
+    ])
+}
+
+pure fn status_section(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 18.0, children: [
+        panel_box(width: 440.0, content: surface.panel(title: "BADGE · PROGRESS · RING", children: [
+            ui.row(width: Size.fill, gap: 8.0, wrap: true, height: Size.auto, align: Align.start, children: [
+                status.badge(label: "传输中", tone: 0),
+                status.badge(label: "在线", tone: 1),
+                status.badge(label: "低电量", tone: 2),
+                status.badge(label: "警报", tone: 3),
+                status.badge(label: "SYS-0x4F2A", tone: 4)
+            ]),
+            ui.box(width: Size.fill, height: Size.fixed(12.0), border_width: 0.0, child: ui.text(value: "")),
+            status.progress(percent: state.slider),
+            ui.text(value: "上传进度 ${state.slider}% · 进度条使用底层线性渐变原语（accent→紫）", width: Size.fill, height: Size.fixed(18.0),
+                style: TextStyle { size: 11.0, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) }),
+            ui.row(width: Size.fill, gap: 22.0, align: Align.center, children: [
+                status.ring(percent: state.ring_percent, label: "75%"),
+                ui.column(width: Size.fill, gap: 8.0, children: [
+                    ui.text(value: "INTEGRITY", width: Size.fill, height: Size.fixed(18.0),
+                        style: TextStyle { size: 10.0, weight: FontWeight.semibold,
+                            color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) }),
+                    ui.text(value: "环形进度由 GPU SDF 圆弧原语绘制：连续角度、任意百分比，无点状近似。",
+                        width: Size.fill, height: Size.auto,
+                        style: TextStyle { size: 12.0, color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) })
+                ])
+            ]),
+            ui.row(width: Size.fill, gap: 16.0, align: Align.center, children: [
+                status.orbiter(angle: state.spin),
+                status.spinner(frame: state.frame),
+                ui.text(value: "圆环加载 · orbiter(angle=${state.spin}°)",
+                    width: Size.fill, height: Size.fixed(22.0),
+                    style: TextStyle { size: 12.0, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+            ])
+        ])),
+        panel_box(width: 380.0, content: surface.panel(title: "SKELETON · EMPTY", children: [
+            status.skeleton_row_pulse(x: state.shimmer_x),
+            status.skeleton_pulse(width: 220.0, height: 12.0, radius: 6.0, x: state.shimmer_x),
+            status.skeleton_pulse(width: 140.0, height: 12.0, radius: 6.0, x: state.shimmer_x),
+            surface.divider(),
+            status.empty_state(icon: "⌖", title: "暂无信标信号",
+                detail: "跃迁窗口开启后，附近信标将自动出现。")
+        ]))
+    ])
+}
+
+pure fn feedback_section() -> View {
+    return ui.column(width: Size.fill, gap: 18.0, children: [
+        panel_box(width: 400.0, content: surface.panel(title: "ALERTS", children: [
+            feedback.alert(title: "校准完成", detail: "引力锚定系统已锁定，漂移误差 0.001°。", tone: 0),
+            feedback.alert(title: "同步成功", detail: "全部 4 颗中继卫星握手完成。", tone: 1),
+            feedback.alert(title: "能源警告", detail: "反应堆输出降至 62%，建议切换备用回路。", tone: 2),
+            feedback.alert(title: "引力锚警报", detail: "姿态漂移 0.003°，超出阈值。", tone: 3)
+        ])),
+        panel_box(width: 360.0, content: surface.panel(title: "TRIGGERS · TOOLTIP", children: [
+            button.primary(label: "触发 Toast 通知", action: Event.show_toast),
+            button.glass(label: "打开 Dialog", action: Event.open_modal),
+            button.glass(label: "打开 Bottom Sheet", action: Event.open_sheet),
+            button.glass(label: "打开 Action Sheet", action: Event.open_actions),
+            ui.row(width: Size.fill, gap: 12.0, wrap: true, height: Size.auto, align: Align.start, children: [
+                feedback.tooltip_button(label: "保存预设", tip: "快捷键 ⌘S", id: "aura_tip_save", action: Event.show_toast),
+                feedback.tooltip_button(label: "分享链接", tip: "只读模式", id: "aura_tip_share", action: Event.show_toast)
+            ])
+        ]))
+    ])
+}
+
+pure fn table_section() -> View {
+    return table.table(
+        header: table.table_header(cells: [
+            table.th(label: "船员", width: 144.0),
+            table.th(label: "编号", width: 62.0),
+            table.th(label: "模块", width: 62.0),
+            table.th(label: "同步率", width: 56.0),
+            table.th(label: "状态", width: 76.0),
+            table.th(label: "操作", width: 36.0)
+        ]),
+        rows: [
+            table.table_row(cells: [
+                table.crew_cell(initials: "LC", tone: 0, name: "E. Chen", width: 144.0),
+                table.td_mono(label: "CR-0042", width: 62.0),
+                table.td(label: "导航", width: 62.0),
+                table.td_num(label: "99.2%", width: 56.0),
+                table.status_cell(label: "在线", tone: 1, width: 76.0),
+                table.menu_cell(action: row_notice(0), width: 36.0)
+            ]),
+            table.table_row(cells: [
+                table.crew_cell(initials: "MK", tone: 1, name: "M. Kowalski", width: 144.0),
+                table.td_mono(label: "CR-0117", width: 62.0),
+                table.td(label: "能源", width: 62.0),
+                table.td_num(label: "97.8%", width: 56.0),
+                table.status_cell(label: "传输中", tone: 0, width: 76.0),
+                table.menu_cell(action: row_notice(1), width: 36.0)
+            ]),
+            table.table_row(cells: [
+                table.crew_cell(initials: "AR", tone: 2, name: "A. Reyes", width: 144.0),
+                table.td_mono(label: "CR-0203", width: 62.0),
+                table.td(label: "生命维持", width: 62.0),
+                table.td_num(label: "88.1%", width: 56.0),
+                table.status_cell(label: "低电量", tone: 2, width: 76.0),
+                table.menu_cell(action: row_notice(2), width: 36.0)
+            ]),
+            table.table_row(cells: [
+                table.crew_cell(initials: "IV", tone: 3, name: "I. Volkov", width: 144.0),
+                table.td_mono(label: "CR-0311", width: 62.0),
+                table.td(label: "引力锚", width: 62.0),
+                table.td_num(label: "71.4%", width: 56.0),
+                table.status_cell(label: "警报", tone: 3, width: 76.0),
+                table.menu_cell(action: row_notice(3), width: 36.0)
+            ])
+        ],
+        min_width: 524.0)
+}
+
+pure fn misc_section(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 18.0, children: [
+        panel_box(width: 440.0, content: surface.panel(title: "ACCORDION", children: [
+            misc.accordion(title: "什么是跃迁序列？", expanded: state.accordion == 0, toggle: accordion_toggle(0), children: [
+                surface.body(label: "引擎预热 4.2 秒后进入量子叠加态，沿信标走廊完成折叠跃迁。全程需舰长授权。")
+            ]),
+            misc.accordion(title: "走廊扫描多久一次？", expanded: state.accordion == 1, toggle: accordion_toggle(1), children: [
+                surface.body(label: "碎片带活跃期每 12 分钟一次，静默期每 2 小时一次。")
+            ]),
+            misc.accordion(title: "备用回路如何切换？", expanded: state.accordion == 2, toggle: accordion_toggle(2), children: [
+                surface.body(label: "能源输出低于 65% 时自动提示，手动确认后可在 0.8 秒内完成切换。")
+            ])
+        ])),
+        panel_box(width: 360.0, content: surface.panel(title: "BREAKPOINT", children: [
+            misc.breakpoint_row(label: "🖥 Desktop", detail: "≥ 1024px · 侧栏"),
+            misc.breakpoint_row(label: "📱 Tablet", detail: "641–1023px · 抽屉"),
+            misc.breakpoint_row(label: "📲 Mobile", detail: "≤ 640px · 单列"),
+            ui.text(value: "TZ UI 使用 ui.app compact/medium/wide 事件与排布换行；CSS 媒体查询与 auto-fit Grid 由应用状态切换实现。",
+                width: Size.fill, height: Size.auto,
+                style: TextStyle { size: 12.0, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+        ]))
+    ])
+}
+
+// View-returning components need one static return expression in current TZ
+// UI lowering; section switching therefore uses conditional layout slots.
+pure fn section_view(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 0.0, children: [
+        ui.if(condition: state.section == 0, child: tokens_section()),
+        ui.if(condition: state.section == 1, child: navigation_section(state: state)),
+        ui.if(condition: state.section == 2, child: buttons_section(state: state)),
+        ui.if(condition: state.section == 3, child: forms_section(state: state)),
+        ui.if(condition: state.section == 4, child: selection_section(state: state)),
+        ui.if(condition: state.section == 5, child: cards_section()),
+        ui.if(condition: state.section == 6, child: status_section(state: state)),
+        ui.if(condition: state.section == 7, child: feedback_section()),
+        ui.if(condition: state.section == 8, child: table_section()),
+        ui.if(condition: state.section == 9, child: misc_section(state: state))
+    ])
+}
+
+pure fn drawer(state: State) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        ui.box(width: Size.fill, height: Size.fill, border_width: 0.0, backdrop_blur: 4.0,
+            background: ui.rgba(r: 5, g: 10, b: 20, a: 107), child: ui.text(value: "")),
+        ui.button(text: "", semantic_label: "关闭导航", event: Event.close_menu,
+            width: Size.fill, height: Size.fill, opacity: 0, border_width: 0.0),
+        ui.row(width: Size.fill, height: Size.fill, align: Align.start, children: [
+            ui.box(width: Size.fixed(260.0), height: Size.fill, border_width: 1.0,
+                border_edges: BorderEdges { right: true },
+                border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+                background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+                padding: ui.insets_all(14.0), child: sidebar(state: state))
+        ])
+    ])
+}
+
+pure fn fab_overlay(state: State) -> View {
+    return ui.column(width: Size.fill, height: Size.fill, align: Align.end, justify: Justify.end,
+        padding: ui.insets_all(24.0), children: [
+            button.fab(symbol: "＋", description: "打开跃迁指令", action: Event.open_sheet)
+        ])
+}
+
+pure fn toast_overlay(state: State) -> View {
+    return ui.column(width: Size.fill, height: Size.fill, align: Align.center, justify: Justify.start,
+        padding: ui.insets_all(18.0), children: [
+            ui.box(width: Size.fixed(366.0), height: Size.fixed(64.0), border_width: 0.0,
+                opacity: state.toast_opacity, translate_y: state.toast_y,
+                transition_ms: 220, transition_easing: "out",
+                child: ui.row(width: Size.fill, height: Size.fill, gap: 8.0, align: Align.center, children: [
+                    feedback.toast(title: state.toast_title, detail: state.toast_detail, tone: 0),
+                    ui.if(condition: state.toast_visible, child:
+                        button.icon_button_sm(symbol: "×", description: "关闭通知", action: Event.hide_toast))
+                ]))
+        ])
+}
+
+pure fn sheet_actions() -> List<View> {
+    return [
+        feedback.action_item(icon: "↯", title: "立即跃迁", detail: "全功率 · 需舰长授权", action: action_pick(0)),
+        feedback.action_item(icon: "⊙", title: "预约窗口", detail: "15 日 · 04:00–06:00 UTC", action: action_pick(1)),
+        feedback.action_item(icon: "◈", title: "走廊扫描", detail: "碎片带障碍物检测", action: action_pick(2)),
+        feedback.action_item(icon: "✕", title: "终止序列", detail: "回滚至待机状态", action: action_pick(3))
+    ]
+}
+
+pure fn shell(state: State) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        ui.row(width: Size.fill, height: Size.fill, children: [
+            ui.if(condition: state.compact == false, child: sidebar_panel(state: state)),
+            ui.column(width: Size.fill, height: Size.fill, children: [
+                topbar(state: state), content(state: state)
+            ])
+        ]),
+        ui.if(condition: state.compact && state.menu_open, child: drawer(state: state)),
+        ui.if(condition: state.modal_open == false && state.sheet_open == false && state.actions_open == false,
+            child: fab_overlay(state: state))
+    ])
+}
+
+pure fn view(state: State) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        surface.canvas(content: shell(state: state)),
+        motion.action_spark(trigger: state.spark),
+        motion.celebrate(trigger: state.spark, x: 500.0, y: 330.0),
+        feedback.modal(open: state.modal_open,
+            backdrop: state.modal_backdrop, opacity: state.modal_opacity, offset_y: state.modal_offset,
+            title: "确认跃迁序列？",
+            detail: "引擎将预热 4.2 秒并进入量子叠加态。请确认导航坐标已锁定。",
+            accept_label: "确认跃迁", accept: Event.accept_modal, cancel: Event.close_modal, close: Event.close_modal),
+        feedback.sheet(open: state.sheet_open, backdrop: state.sheet_backdrop, offset_y: state.sheet_offset,
+            title: "跃迁指令", subtitle: "SEQ-0x7A · 向下拖动关闭",
+            close: Event.close_sheet, children: [
+                feedback.action_item(icon: "↯", title: "立即跃迁", detail: "全功率 · 需舰长授权", action: action_pick(0)),
+                feedback.action_item(icon: "⊙", title: "预约窗口", detail: "15 日 · 04:00–06:00 UTC", action: action_pick(1)),
+                feedback.action_item(icon: "◈", title: "走廊扫描", detail: "碎片带障碍物检测", action: action_pick(2)),
+                feedback.action_item(icon: "▣", title: "加入预设", detail: "保存当前参数组合", action: row_notice(3)),
+                feedback.action_item(icon: "✕", title: "终止序列", detail: "回滚至待机状态", action: action_pick(3))
+            ]),
+        feedback.action_sheet(open: state.actions_open, compact: state.compact,
+            backdrop: state.actions_backdrop, opacity: state.actions_opacity,
+            offset_y: state.actions_offset, close: Event.close_actions,
+            entries: [
+                feedback.action_item(icon: "⊙", title: "预约跃迁窗口", detail: "15 日 · 04:00–06:00", action: action_pick(0)),
+                feedback.action_item(icon: "▣", title: "复制配置", detail: "", action: action_pick(1)),
+                feedback.action_item(icon: "◈", title: "导出日志", detail: "最近 24 小时", action: action_pick(2)),
+                feedback.action_item(icon: "✕", title: "终止序列", detail: "", action: action_pick(3))
+            ]),
+        toast_overlay(state: state)
+    ])
+}
+
+fn frame_worker(buf: i64) -> i64 {
+    loop {
+        if ui.state_get_into(out: buf, cap: sizeof(State)) > 0 {
+            let section = mem.read_i64_fast(buf + offsetof(State, section), 8)
+            if section == 6 {
+                let spin = mem.read_i64_fast(buf + offsetof(State, spin), 8)
+                let x = mem.read_i64_fast(buf + offsetof(State, shimmer_x), 8)
+                var ns = spin + 6
+                if ns >= 360 { ns = ns - 360 }
+                var nx = x + 3
+                if nx > 230 { nx = 0 }
+                ui.state_set(value: FramePulse { frame: (ns / 45) % 8, spin: ns, shimmer_x: nx }, event: Event.frame_tick)
+                time.sleep(ms: 16)
+            } else {
+                time.sleep(ms: 140)
+            }
+        } else {
+            time.sleep(ms: 140)
+        }
+    }
+    return 0
+}
+
+fn main() -> i64 {
+    let buf = mem.alloc(size: sizeof(State), flags: 3)
+    if buf == 0 { return 1 }
+    let job = spawn(frame_worker(buf: buf))
+    ui.app(title: "AURA UI — Component Gallery", width: 1000, height: 760,
+        compact_width: 800, on_compact: Event.compact_view, on_wide: Event.wide_view,
+        dark_field: "dark",
+        initial_state: State {
+            dark: 0, compact: false, menu_open: false, section: 0,
+            tab: 0, tab_x: 0, filter: 0, chips_mask: 3, date_index: 1, segment: 0, segment_x: 0,
+            switch_a: true, switch_b: false, switch_a_x: 20, switch_b_x: 0, check_a: true, check_b: false, radio: 0,
+            step: 6, name: "", name_error: "", name_has_error: false, name_y: 15,
+            freq: "1420.405 MHz", freq_y: -10, err_code: "ERR-77", err_y: -10,
+            note: "跃迁走廊备注：远离碎片带…", search: "", orbit_mode: 0,
+            slider: 60, slider_x: 134, ring_percent: 75, page: 1, accordion: 0,
+            toast_visible: false, toast_title: "", toast_detail: "", toast_opacity: 0, toast_y: -24,
+            modal_open: false, modal_opacity: 0, modal_offset: 24, modal_backdrop: 0,
+            sheet_open: false, sheet_offset: 600, sheet_backdrop: 0,
+            actions_open: false, actions_opacity: 0, actions_backdrop: 0, actions_offset: 600,
+            frame: 0, spin: 0, shimmer_x: 0, spark: 0
+        },
+        update: update, view: view)
+    cancel(job)
+    mem.free(addr: buf, size: sizeof(State))
+    return 0
+}

@@ -1,0 +1,65 @@
+// LUMEN extras: calendar cells, time wheels, color swatches, media art, chat bubbles.
+import std.ui
+import std.text
+import lumen.tokens as tokens
+import lumen.button as button
+
+pub pure fn weekday_cell(label: string) -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(26.0),
+        child: ui.text(value: label, width: Size.fill, height: Size.fill, align: Align.center,
+            style: TextStyle { size: 10.5, color: ui.rgb(r: 146, g: 157, b: 176) }))
+}
+
+pub pure fn cal_cell(tint: i64, label: string, day: i64, selected: bool, in_range: bool, action: Event) -> View {
+    return ui.stack(width: Size.fill, height: Size.fixed(36.0), children: [
+        ui.if(condition: in_range, child: ui.box(width: Size.fill, height: Size.fill, radius: 10.0,
+            border_width: 0.0, background: ui.rgb(r: 42, g: 52, b: 78), child: ui.text(value: ""))),
+        ui.if(condition: selected, child: ui.box(width: Size.fill, height: Size.fill, radius: 10.0,
+            border_width: 0.0, backdrop_refraction: 3.0, water_profile: "lens_glass",
+            glass_control: tint, child: ui.text(value: ""))),
+        ui.button(hover_highlight: true, text: "", semantic_label: label, event: action, width: Size.fill,
+            height: Size.fill, border_width: 0.0, radius: 10.0, bare: true),
+        ui.text(value: label, width: Size.fill, height: Size.fill, align: Align.center,
+            style: TextStyle { size: 13.0, weight: FontWeight.medium, color: ui.rgb(r: 255, g: 255, b: 255) })
+    ])
+}
+
+pub pure fn time_wheel(tint: i64, value: string, up: Event, down: Event) -> View {
+    return ui.column(width: Size.fixed(64.0), height: Size.fixed(126.0), gap: 4.0,
+        align: Align.center, children: [
+        button.icon_sm(symbol: "⌃", description: "增加", action: up, tint: tint),
+        ui.box(width: Size.fixed(58.0), height: Size.fixed(40.0), radius: 12.0, border_width: 0.0,
+            backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+            child: ui.text(value: value, width: Size.fill, height: Size.fill, align: Align.center,
+                style: TextStyle { size: 20.0, weight: FontWeight.bold, color: ui.rgb(r: 255, g: 255, b: 255) })),
+        button.icon_sm(symbol: "⌄", description: "减少", action: down, tint: tint)
+    ])
+}
+
+pub pure fn swatch(fill: Color, selected: bool, action: Event) -> View {
+    return ui.stack(width: Size.fill, height: Size.fixed(40.0), children: [
+        ui.box(width: Size.fill, height: Size.fill, radius: 10.0, border_width: 2.0,
+            border: ui.rgb(r: 44, g: 50, b: 64), background: fill, child: ui.text(value: "")),
+        ui.if(condition: selected, child: ui.box(width: Size.fill, height: Size.fill, radius: 10.0,
+            border_width: 2.0, border: ui.rgb(r: 255, g: 255, b: 255), child: ui.text(value: ""))),
+        ui.button(hover_highlight: true, text: "", semantic_label: "颜色", event: action, width: Size.fill, height: Size.fill,
+            border_width: 0.0, radius: 10.0, bare: true)
+    ])
+}
+
+pub pure fn media_art(symbol: string, c1: Color, c2: Color) -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(120.0), radius: 12.0, border_width: 0.0,
+        background: c1, gradient_color: c2, gradient_angle: 135.0,
+        child: ui.stack(width: Size.fill, height: Size.fill, align: Align.center, children: [
+            ui.text(value: symbol, width: Size.fill, height: Size.fill, align: Align.center,
+                style: TextStyle { size: 34.0, color: ui.rgb(r: 255, g: 255, b: 255) })
+        ]))
+}
+
+pub pure fn bubble(tint: i64, message: string) -> View {
+    return ui.box(width: Size.auto, height: Size.auto, radius: 16.0, border_width: 0.0,
+        padding: ui.insets_all(12.0),
+        backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+        child: ui.text(value: message, width: Size.auto, height: Size.auto,
+            style: TextStyle { size: 13.5, color: ui.rgb(r: 255, g: 255, b: 255) }))
+}

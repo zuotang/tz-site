@@ -1,0 +1,258 @@
+// components/inspector.tz — right column: contract / supervisor / context tabs.
+//
+// The tab strip and the four contract items are live controls: every element
+// sends a typed event, so update() owns the visible state (as in pi-workbench).
+import events
+import std.ui
+
+pub pure fn view(tab: i64, c1: i64, c2: i64, c3: i64, c4: i64) -> View {
+    return ui.box(
+        width: Size.fixed(280.0), height: Size.fixed(730.0),
+        padding: ui.insets_all(12.0),
+        background: ui.rgb(18, 22, 26),
+        border: ui.rgb(38, 45, 52), border_width: 1.0, radius: 0.0,
+        child: ui.scroll(width: Size.fill, height: Size.fixed(706.0),
+        child: ui.column(width: Size.fill, gap: 10.0, children: [
+            tabs(tab: tab),
+            pane(tab: tab, c1: c1, c2: c2, c3: c3, c4: c4)
+        ])
+        )
+    )
+}
+
+// pane selects the visible tab body with a plain branch: ui.if only accepts a
+// boolean over state, and this component receives already-resolved values.
+pure fn pane(tab: i64, c1: i64, c2: i64, c3: i64, c4: i64) -> View {
+    if tab == 2 { return visor_pane() }
+    if tab == 3 { return context_pane() }
+    return contract_pane(c1: c1, c2: c2, c3: c3, c4: c4)
+}
+
+// tabs renders the strip; the active tab carries the accent underline. Each
+// button carries its own literal event tag.
+pure fn tabs(tab: i64) -> View {
+    return ui.row(width: Size.fill, gap: 2.0, children: [
+        tab_1(tab: tab),
+        tab_2(tab: tab),
+        tab_3(tab: tab)
+    ])
+}
+
+pure fn tab_1(tab: i64) -> View {
+    if tab == 1 { return tab_on(label: "Contract", variant: 1) }
+    return tab_off(label: "Contract", variant: 1)
+}
+
+pure fn tab_2(tab: i64) -> View {
+    if tab == 2 { return tab_on(label: "Visor", variant: 2) }
+    return tab_off(label: "Visor", variant: 2)
+}
+
+pure fn tab_3(tab: i64) -> View {
+    if tab == 3 { return tab_on(label: "Context", variant: 3) }
+    return tab_off(label: "Context", variant: 3)
+}
+
+pure fn tab_on(label: string, variant: i64) -> View {
+    if variant == 1 {
+        return ui.button(text: label, width: Size.fixed(82.0), height: Size.fixed(30.0), event: events.Event.tab_contract,
+            background: ui.rgb(17, 48, 45), border: ui.rgb(111, 227, 210), border_width: 1.0, radius: 0.0,
+            hover_background: ui.rgb(19, 56, 52), focus_border: ui.rgb(111, 227, 210), focus_border_width: 1.0,
+            style: TextStyle { size: 12.0, weight: FontWeight.bold, color: ui.rgb(111, 227, 210) })
+    }
+    if variant == 2 {
+        return ui.button(text: label, width: Size.fixed(82.0), height: Size.fixed(30.0), event: events.Event.tab_visor,
+            background: ui.rgb(17, 48, 45), border: ui.rgb(111, 227, 210), border_width: 1.0, radius: 0.0,
+            hover_background: ui.rgb(19, 56, 52), focus_border: ui.rgb(111, 227, 210), focus_border_width: 1.0,
+            style: TextStyle { size: 12.0, weight: FontWeight.bold, color: ui.rgb(111, 227, 210) })
+    }
+    return ui.button(text: label, width: Size.fixed(82.0), height: Size.fixed(30.0), event: events.Event.tab_context,
+        background: ui.rgb(17, 48, 45), border: ui.rgb(111, 227, 210), border_width: 1.0, radius: 0.0,
+        hover_background: ui.rgb(19, 56, 52), focus_border: ui.rgb(111, 227, 210), focus_border_width: 1.0,
+        style: TextStyle { size: 12.0, weight: FontWeight.bold, color: ui.rgb(111, 227, 210) })
+}
+
+pure fn tab_off(label: string, variant: i64) -> View {
+    if variant == 1 {
+        return ui.button(text: label, width: Size.fixed(82.0), height: Size.fixed(30.0), event: events.Event.tab_contract,
+            background: ui.rgb(18, 22, 26), border: ui.rgb(38, 45, 52), border_width: 1.0, radius: 0.0,
+            hover_background: ui.rgb(24, 29, 34), focus_border: ui.rgb(111, 227, 210), focus_border_width: 1.0,
+            style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(110, 122, 132) })
+    }
+    if variant == 2 {
+        return ui.button(text: label, width: Size.fixed(82.0), height: Size.fixed(30.0), event: events.Event.tab_visor,
+            background: ui.rgb(18, 22, 26), border: ui.rgb(38, 45, 52), border_width: 1.0, radius: 0.0,
+            hover_background: ui.rgb(24, 29, 34), focus_border: ui.rgb(111, 227, 210), focus_border_width: 1.0,
+            style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(110, 122, 132) })
+    }
+    return ui.button(text: label, width: Size.fixed(82.0), height: Size.fixed(30.0), event: events.Event.tab_context,
+        background: ui.rgb(18, 22, 26), border: ui.rgb(38, 45, 52), border_width: 1.0, radius: 0.0,
+        hover_background: ui.rgb(24, 29, 34), focus_border: ui.rgb(111, 227, 210), focus_border_width: 1.0,
+        style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(110, 122, 132) })
+}
+
+pure fn contract_pane(c1: i64, c2: i64, c3: i64, c4: i64) -> View {
+    return ui.column(width: Size.fill, gap: 8.0, children: [
+        ui.text(value: "Accepted before the task started", style: TextStyle { size: 11.0, weight: FontWeight.normal, color: ui.rgb(110, 122, 132) }),
+        row_1(v: c1),
+        row_2(v: c2),
+        row_3(v: c3),
+        row_4(v: c4),
+        ui.button(
+            text: "Run acceptance",
+            width: Size.fill, height: Size.fixed(34.0),
+            event: events.Event.contract_1,
+            background: ui.rgb(24, 29, 34), border: ui.rgb(38, 45, 52), border_width: 1.0, radius: 8.0,
+            hover_background: ui.rgb(32, 38, 44),
+            focus_border: ui.rgb(111, 227, 210), focus_border_width: 1.0,
+            style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(154, 166, 175) }
+        )
+    ])
+}
+
+pure fn row_1(v: i64) -> View {
+    if v == 1 {
+        return ui.button(text: "Save() under 5 ms for 20k messages", width: Size.fill, height: Size.fixed(34.0), event: events.Event.contract_1,
+            background: ui.rgb(17, 48, 45), border: ui.rgb(111, 227, 210), border_width: 1.0, radius: 10.0,
+            hover_background: ui.rgb(19, 56, 52), focus_border: ui.rgb(111, 227, 210), focus_border_width: 1.0,
+            style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(111, 227, 210) })
+    }
+    if v == 2 {
+        return ui.button(text: "Save() under 5 ms for 20k messages", width: Size.fill, height: Size.fixed(34.0), event: events.Event.contract_1,
+            background: ui.rgb(51, 25, 27), border: ui.rgb(84, 39, 42), border_width: 1.0, radius: 10.0,
+            hover_background: ui.rgb(60, 30, 32), focus_border: ui.rgb(242, 119, 122), focus_border_width: 1.0,
+            style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(242, 119, 122) })
+    }
+    return ui.button(text: "Save() under 5 ms for 20k messages", width: Size.fill, height: Size.fixed(34.0), event: events.Event.contract_1,
+        background: ui.rgb(18, 22, 26), border: ui.rgb(38, 45, 52), border_width: 1.0, radius: 10.0,
+        hover_background: ui.rgb(24, 29, 34), focus_border: ui.rgb(111, 227, 210), focus_border_width: 1.0,
+        style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(154, 166, 175) })
+}
+
+pure fn row_2(v: i64) -> View {
+    if v == 1 {
+        return ui.button(text: "go test ./internal/session green", width: Size.fill, height: Size.fixed(34.0), event: events.Event.contract_2,
+            background: ui.rgb(17, 48, 45), border: ui.rgb(111, 227, 210), border_width: 1.0, radius: 10.0,
+            hover_background: ui.rgb(19, 56, 52), focus_border: ui.rgb(111, 227, 210), focus_border_width: 1.0,
+            style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(111, 227, 210) })
+    }
+    if v == 2 {
+        return ui.button(text: "go test ./internal/session green", width: Size.fill, height: Size.fixed(34.0), event: events.Event.contract_2,
+            background: ui.rgb(51, 25, 27), border: ui.rgb(84, 39, 42), border_width: 1.0, radius: 10.0,
+            hover_background: ui.rgb(60, 30, 32), focus_border: ui.rgb(242, 119, 122), focus_border_width: 1.0,
+            style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(242, 119, 122) })
+    }
+    return ui.button(text: "go test ./internal/session green", width: Size.fill, height: Size.fixed(34.0), event: events.Event.contract_2,
+        background: ui.rgb(18, 22, 26), border: ui.rgb(38, 45, 52), border_width: 1.0, radius: 10.0,
+        hover_background: ui.rgb(24, 29, 34), focus_border: ui.rgb(111, 227, 210), focus_border_width: 1.0,
+        style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(154, 166, 175) })
+}
+
+pure fn row_3(v: i64) -> View {
+    if v == 1 {
+        return ui.button(text: "Public API signatures unchanged", width: Size.fill, height: Size.fixed(34.0), event: events.Event.contract_3,
+            background: ui.rgb(17, 48, 45), border: ui.rgb(111, 227, 210), border_width: 1.0, radius: 10.0,
+            hover_background: ui.rgb(19, 56, 52), focus_border: ui.rgb(111, 227, 210), focus_border_width: 1.0,
+            style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(111, 227, 210) })
+    }
+    if v == 2 {
+        return ui.button(text: "Public API signatures unchanged", width: Size.fill, height: Size.fixed(34.0), event: events.Event.contract_3,
+            background: ui.rgb(51, 25, 27), border: ui.rgb(84, 39, 42), border_width: 1.0, radius: 10.0,
+            hover_background: ui.rgb(60, 30, 32), focus_border: ui.rgb(242, 119, 122), focus_border_width: 1.0,
+            style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(242, 119, 122) })
+    }
+    return ui.button(text: "Public API signatures unchanged", width: Size.fill, height: Size.fixed(34.0), event: events.Event.contract_3,
+        background: ui.rgb(18, 22, 26), border: ui.rgb(38, 45, 52), border_width: 1.0, radius: 10.0,
+        hover_background: ui.rgb(24, 29, 34), focus_border: ui.rgb(111, 227, 210), focus_border_width: 1.0,
+        style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(154, 166, 175) })
+}
+
+pure fn row_4(v: i64) -> View {
+    if v == 1 {
+        return ui.button(text: "Compact() not modified", width: Size.fill, height: Size.fixed(34.0), event: events.Event.contract_4,
+            background: ui.rgb(17, 48, 45), border: ui.rgb(111, 227, 210), border_width: 1.0, radius: 10.0,
+            hover_background: ui.rgb(19, 56, 52), focus_border: ui.rgb(111, 227, 210), focus_border_width: 1.0,
+            style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(111, 227, 210) })
+    }
+    if v == 2 {
+        return ui.button(text: "Compact() not modified", width: Size.fill, height: Size.fixed(34.0), event: events.Event.contract_4,
+            background: ui.rgb(51, 25, 27), border: ui.rgb(84, 39, 42), border_width: 1.0, radius: 10.0,
+            hover_background: ui.rgb(60, 30, 32), focus_border: ui.rgb(242, 119, 122), focus_border_width: 1.0,
+            style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(242, 119, 122) })
+    }
+    return ui.button(text: "Compact() not modified", width: Size.fill, height: Size.fixed(34.0), event: events.Event.contract_4,
+        background: ui.rgb(18, 22, 26), border: ui.rgb(38, 45, 52), border_width: 1.0, radius: 10.0,
+        hover_background: ui.rgb(24, 29, 34), focus_border: ui.rgb(111, 227, 210), focus_border_width: 1.0,
+        style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(154, 166, 175) })
+}
+
+// visor_pane is the supervisor feed: recent verdicts with their reason.
+pure fn visor_pane() -> View {
+    return ui.column(width: Size.fill, gap: 8.0, children: [
+        ui.text(value: "Auto-continue when the agent stays on contract", style: TextStyle { size: 11.0, weight: FontWeight.normal, color: ui.rgb(110, 122, 132) }),
+        verdict_row(time: "14:05", verdict: "continue", reason: "test file was locked; retry with a temp name"),
+        verdict_row(time: "14:03", verdict: "verify", reason: "summary claims the API is unchanged, no evidence yet"),
+        verdict_row(time: "14:02", verdict: "continue", reason: "read/search only, no side effects")
+    ])
+}
+
+pure fn verdict_row(time: string, verdict: string, reason: string) -> View {
+    return ui.box(width: Size.fill, padding: ui.insets_all(8.0),
+        background: ui.rgb(18, 22, 26), border: ui.rgb(38, 45, 52), border_width: 1.0, radius: 10.0,
+        child: ui.column(width: Size.fill, gap: 3.0, children: [
+            ui.row(width: Size.fill, align: Align.center, gap: 8.0, children: [
+                ui.text(value: verdict, style: TextStyle { size: 12.0, weight: FontWeight.bold, color: ui.rgb(230, 235, 238) }),
+                ui.text(value: time, style: TextStyle { size: 11.0, weight: FontWeight.normal, color: ui.rgb(110, 122, 132) })
+            ]),
+            ui.text(value: reason, style: TextStyle { size: 11.0, weight: FontWeight.normal, color: ui.rgb(110, 122, 132) })
+        ])
+        )
+    )
+}
+
+// context_pane is the budget breakdown: legend rows plus the stacked bar.
+pure fn context_pane() -> View {
+    return ui.column(width: Size.fill, gap: 8.0, children: [
+        ui.text(value: "41.2k / 200k", style: TextStyle { size: 12.0, weight: FontWeight.bold, color: ui.rgb(230, 235, 238) }),
+        budget_bar(),
+        ui.row(width: Size.fill, align: Align.center, gap: 8.0, children: [
+            swatch(r: 111, g: 227, b: 210),
+            ui.text(value: "history", style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(154, 166, 175) }),
+            ui.text(value: "18.0k", style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(230, 235, 238) })
+        ]),
+        ui.row(width: Size.fill, align: Align.center, gap: 8.0, children: [
+            swatch(r: 127, g: 180, b: 255),
+            ui.text(value: "tools", style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(154, 166, 175) }),
+            ui.text(value: "4.0k", style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(230, 235, 238) })
+        ]),
+        ui.row(width: Size.fill, align: Align.center, gap: 8.0, children: [
+            swatch(r: 242, g: 196, b: 107),
+            ui.text(value: "files", style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(154, 166, 175) }),
+            ui.text(value: "13.2k", style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(230, 235, 238) })
+        ]),
+        ui.row(width: Size.fill, align: Align.center, gap: 8.0, children: [
+            swatch(r: 110, g: 122, b: 132),
+            ui.text(value: "system", style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(154, 166, 175) }),
+            ui.text(value: "6.0k", style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(230, 235, 238) })
+        ])
+    ])
+}
+
+pure fn swatch(r: i64, g: i64, b: i64) -> View {
+    return ui.box(width: Size.fixed(9.0), height: Size.fixed(9.0), radius: 3.0,
+        border_width: 0.0, child: ui.text(value: " "))
+}
+
+// budget_bar is the stacked usage bar: four fixed segments over the 200k budget.
+pure fn budget_bar() -> View {
+    return ui.row(width: Size.fill, height: Size.fixed(8.0), gap: 2.0, children: [
+        ui.box(width: Size.fixed(72.0), height: Size.fixed(8.0), radius: 4.0,
+            background: ui.rgb(111, 227, 210), border_width: 0.0, child: ui.text(value: " ")),
+        ui.box(width: Size.fixed(16.0), height: Size.fixed(8.0), radius: 4.0,
+            background: ui.rgb(127, 180, 255), border_width: 0.0, child: ui.text(value: " ")),
+        ui.box(width: Size.fixed(53.0), height: Size.fixed(8.0), radius: 4.0,
+            background: ui.rgb(242, 196, 107), border_width: 0.0, child: ui.text(value: " ")),
+        ui.box(width: Size.fixed(24.0), height: Size.fixed(8.0), radius: 4.0,
+            background: ui.rgb(110, 122, 132), border_width: 0.0, child: ui.text(value: " "))
+    ])
+}

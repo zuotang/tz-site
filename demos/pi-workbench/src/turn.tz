@@ -1,0 +1,39 @@
+// turn.tz — one streamed chat turn.
+//
+// The HTTPS request yields, so it runs in a spawned coroutine; main cannot
+// yield into it and must join. Once the request completed every SSE record is
+// buffered and drained in bounded steps (no sleep needed).
+import std.openai
+
+fn request_task(h: i64) -> i64 {
+    return openai.chat_stream_request(h: h)
+}
+
+// stream_turn sends the continuation turn and returns the assistant text byte
+// count, or -1 on a transport failure. The text lands in `out` (capacity must
+// be at least 65536).
+pub fn stream_turn(h: i64, out: i64) -> i64 {
+    if openai.chat_stream_begin(h: h, prompt: "") != 0 { return 0 - 1 }
+    return stream_started(h: h, strict: false)
+}
+
+pub fn stream_started(h: i64, strict: bool) -> i64 {
+    let job = spawn(request_task(h: h))
+    join(job)
+    var guard = 0
+    var last = 0
+    loop {
+        if guard >= 1000000 { break }
+        guard = guard + 1
+        last = openai.chat_stream_step_budget(h: h, max_bytes: 65536)
+        if last < 0 { break }
+        if last == 2 { break }
+    }
+    if last != 2 || (strict && (openai.chat_stream_saw_done(h: h) != 1 || openai.chat_stream_reached_limit(h: h) != 0 || openai.chat_stream_truncated(h: h) != 0 || openai.tool_count(h: h) != 0)) {
+        openai.chat_stream_finish(h: h)
+        return 0 - 1
+    }
+    let n = openai.chat_stream_written(h: h)
+    openai.chat_stream_finish(h: h)
+    return n
+}

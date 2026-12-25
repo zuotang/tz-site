@@ -1,0 +1,12 @@
+// Conversation projection: source transcript is real engine output, never demo data.
+import std.text
+import std.ui
+
+pub pure fn view(transcript: string) -> View {
+    let lines = text.split_lines(transcript)
+    return ui.scroll(width: Size.fill, height: Size.fill, padding: ui.insets_all(24.0),
+        child: ui.for(each: "line", index: "line_index", items: lines, gap: 8.0,
+            child: ui.box(width: Size.fill, padding: ui.insets_all(10.0),
+                background: ui.rgb(24, 29, 34), border: ui.rgb(38, 45, 52), border_width: 1.0, radius: 10.0,
+                child: ui.text(value: line, style: TextStyle { size: 14.0, weight: FontWeight.normal, color: ui.rgb(230, 235, 238) }))))
+}

@@ -1,0 +1,2174 @@
+// LUMEN UI gallery — a native TZ liquid-glass showcase shaped after
+// LUMEN-UI-v3.html. Every translucent module uses the lens_glass profile with
+// the white-10 glass tint word (see bin/edge-glass-white10).
+import std.ui
+import std.text
+import std.mem
+import std.time
+import std.fs
+import std.image
+import std.resource
+import std.sys
+import std.video
+import lumen.tokens as tokens
+import lumen.bg_video as bg_video
+import lumen.surface as surface
+import lumen.button as button
+import lumen.input as input
+import lumen.forms as forms
+import lumen.selection as selection
+import lumen.status as status
+import lumen.data as data
+import lumen.navigation as navigation
+import lumen.feedback as feedback
+import lumen.table as table
+import lumen.misc as misc
+import lumen.extras as extras
+
+struct State {
+    section: i64,
+    tint: i64,
+    tint_accent: i64,
+    tint_hi: i64,
+    tint_soft: i64,
+    tab: i64,
+    tab_x: i64,
+    segment: i64,
+    segment_x: i64,
+    filter: i64,
+    chips_mask: i64,
+    date_index: i64,
+    switch_a: bool,
+    switch_b: bool,
+    switch_a_x: i64,
+    switch_b_x: i64,
+    check_a: bool,
+    check_b: bool,
+    radio: i64,
+    step: i64,
+    name: string,
+    name_error: string,
+    name_has_error: bool,
+    freq: string,
+    note: string,
+    search: string,
+    orbit_mode: i64,
+    slider: i64,
+    slider_x: i64,
+    ring_percent: i64,
+    page: i64,
+    accordion: i64,
+    toast_visible: bool,
+    toast_title: string,
+    toast_detail: string,
+    toast_opacity: i64,
+    toast_y: i64,
+    modal_open: bool,
+    modal_opacity: i64,
+    modal_offset: i64,
+    modal_backdrop: i64,
+    sheet_open: bool,
+    sheet_slide: i64,
+    sheet_drag: i64,
+    sheet_backdrop: i64,
+    actions_open: bool,
+    actions_opacity: i64,
+    actions_backdrop: i64,
+    actions_offset: i64,
+    spin: i64,
+    shimmer_x: i64,
+    cal_month: i64,
+    cal_range: bool,
+    cal_a: i64,
+    cal_b: i64,
+    cal_result: string,
+    time_h: i64,
+    time_m: i64,
+    color_idx: i64,
+    color_hex: string,
+    audio_play: bool,
+    audio_progress: i64,
+    audio_x: i64,
+    video_play: bool,
+    video_progress: i64,
+    video_x: i64,
+    video_full: bool,
+    chat_input: string,
+    chat_extra0: string,
+    chat_extra1: string,
+    chat_count: i64,
+    more_count: i64,
+    settings_open: bool,
+    bg_has: bool,
+    bg_path: string,
+    bg_label: string,
+    bg_pick_req: i64,
+    bg_picking: i64,
+    bg_pending: string,
+    bg_pending_name: string,
+    bg_active: i64,
+    bg_scale: i64,
+    bg_preset: i64,
+    bg_is_video: bool,
+    bg_video_frame: i64,
+    compact: bool,
+    medium: bool,
+    menu_open: bool,
+    ticking: i64
+}
+
+struct FramePulse { spin: i64, shimmer_x: i64 }
+struct BackgroundScale { bg_scale: i64 }
+struct BackgroundResult { bg_pick_req: i64, bg_picking: i64, bg_pending: string, bg_pending_name: string }
+struct BackgroundVideo { bg_video_frame: i64 }
+
+enum Event {
+    nav(i64), tab(i64), filter(i64), segment(i64), pick_date(i64),
+    chip_remove(i64), chip_reset,
+    toggle_switch_a, toggle_switch_b, toggle_check_a, toggle_check_b, radio(i64),
+    step_down, step_up, slider(i64),
+    edit_name(string), submit_name, edit_freq(string), edit_note(string), edit_search(string),
+    search_submit, clear_search, cycle_mode,
+    page(i64),
+    accordion_toggle(i64),
+    show_toast, hide_toast, row_notice(i64),
+    open_modal, close_modal, accept_modal,
+    open_sheet, close_sheet, sheet_drag(i64), sheet_drag_end,
+    open_actions, close_actions, action_pick(i64),
+    cal_prev, cal_next, cal_toggle_range, cal_pick(i64),
+    time_h_up, time_h_down, time_m_up, time_m_down,
+    pick_color(i64), edit_hex(string),
+    audio_toggle, audio_seek(i64), video_toggle, video_seek(i64), video_full,
+    edit_chat(string), send_chat, load_more,
+    open_settings, close_settings, pick_bg, reset_bg, bg_picked, preset_bg(i64), video_frame,
+    toggle_menu, close_menu, narrow, tablet, wide, frame_tick
+}
+
+pure fn clamp_i64(value: i64, low: i64, high: i64) -> i64 {
+    if value < low { return low }
+    if value > high { return high }
+    return value
+}
+
+pure fn next_mode(value: i64) -> i64 {
+    if value >= 2 { return 0 }
+    return value + 1
+}
+
+pure fn mode_label(value: i64) -> string {
+    if value == 0 { return "轨道模式 A" }
+    if value == 1 { return "轨道模式 B" }
+    return "深空"
+}
+
+pure fn reset_modal(state: State) -> State {
+    return State { ..state, modal_open: false, modal_opacity: 0, modal_offset: 24, modal_backdrop: 0 }
+}
+
+pure fn open_modal_state(state: State) -> State {
+    return State { ..state, modal_open: true, modal_opacity: 255, modal_offset: 0, modal_backdrop: 97 }
+}
+
+pure fn reset_sheet(state: State) -> State {
+    return State { ..state, sheet_open: false, sheet_slide: 600 - state.sheet_drag, sheet_backdrop: 0 }
+}
+
+pure fn open_sheet_state(state: State) -> State {
+    return State { ..state, sheet_open: true, sheet_slide: 0 - state.sheet_drag, sheet_backdrop: 97 }
+}
+
+pure fn reset_actions(state: State) -> State {
+    return State { ..state, actions_open: false, actions_opacity: 0, actions_backdrop: 0, actions_offset: 600 }
+}
+
+pure fn open_actions_state(state: State) -> State {
+    return State { ..state, actions_open: true, actions_opacity: 255, actions_backdrop: 97, actions_offset: 0 }
+}
+
+pure fn pop_toast(state: State, title: string, detail: string) -> State {
+    return State { ..state, toast_visible: true, toast_title: title, toast_detail: detail, toast_opacity: 255, toast_y: 0 }
+}
+
+pure fn cal_month_label(month: i64) -> string {
+    if month == 0 { return "2026 年 11 月" }
+    if month == 1 { return "2026 年 12 月" }
+    return "2027 年 1 月"
+}
+
+pure fn cal_format(a: i64, b: i64) -> string {
+    if a == 0 { return "请选择日期" }
+    if b != 0 {
+        return text.concat(text.concat("已选 ", text.from_i64(a)),
+            text.concat(" 日 — ", text.concat(text.from_i64(b), " 日")))
+    }
+    return text.concat("已选 ", text.concat(text.from_i64(a), " 日"))
+}
+
+pure fn color_hex_for(index: i64) -> string {
+    if index == 0 { return "#4169DB" }
+    if index == 1 { return "#83A9FF" }
+    if index == 2 { return "#8B5CF6" }
+    if index == 3 { return "#DB7093" }
+    if index == 4 { return "#EF4444" }
+    if index == 5 { return "#F59E0B" }
+    if index == 6 { return "#10B981" }
+    if index == 7 { return "#14B8A6" }
+    if index == 8 { return "#64748B" }
+    if index == 9 { return "#171D30" }
+    if index == 10 { return "#DCE4F4" }
+    return "#FFFFFF"
+}
+
+pure fn update(state: State, event: Event) -> State {
+    match event {
+        narrow => { return State { ..state, compact: true, medium: false, menu_open: false } }
+        tablet => { return State { ..state, compact: false, medium: true, menu_open: false } }
+        wide => { return State { ..state, compact: false, medium: false, menu_open: false } }
+        toggle_menu => { return State { ..state, menu_open: state.menu_open == false } }
+        close_menu => {
+            if state.menu_open == false { return state }
+            return State { ..state, menu_open: false }
+        }
+        nav(index) => {
+            if index < 0 || index > 12 { return state }
+            var tick = 0
+            if index == 6 { tick = 1 }
+            return State { ..state, section: index, ticking: tick, menu_open: false }
+        }
+        tab(index) => {
+            if index < 0 || index > 2 { return state }
+            return State { ..state, tab: index, tab_x: navigation.tabs_offset(index: index) }
+        }
+        filter(index) => {
+            if index < 0 || index > 3 { return state }
+            return State { ..state, filter: index }
+        }
+        segment(index) => {
+            if index < 0 || index > 2 { return state }
+            return State { ..state, segment: index, segment_x: selection.seg_offset(index: index) }
+        }
+        pick_date(index) => {
+            if index < 0 || index > 5 { return state }
+            return State { ..state, date_index: index }
+        }
+        chip_remove(index) => {
+            if index < 0 || index > 1 { return state }
+            var mask = state.chips_mask
+            if index == 0 { mask = mask & 2 }
+            if index == 1 { mask = mask & 1 }
+            return State { ..state, chips_mask: mask }
+        }
+        chip_reset => { return State { ..state, chips_mask: 3 } }
+        toggle_switch_a => {
+            let v = state.switch_a == false
+            return State { ..state, switch_a: v, switch_a_x: forms.toggle_offset(checked: v) }
+        }
+        toggle_switch_b => {
+            let v = state.switch_b == false
+            return State { ..state, switch_b: v, switch_b_x: forms.toggle_offset(checked: v) }
+        }
+        toggle_check_a => { return State { ..state, check_a: state.check_a == false } }
+        toggle_check_b => { return State { ..state, check_b: state.check_b == false } }
+        radio(value) => {
+            if value < 0 || value > 1 { return state }
+            return State { ..state, radio: value }
+        }
+        step_down => { return State { ..state, step: clamp_i64(value: state.step - 1, low: 0, high: 9) } }
+        step_up => { return State { ..state, step: clamp_i64(value: state.step + 1, low: 0, high: 9) } }
+        slider(value) => {
+            let v = clamp_i64(value: value, low: 0, high: 100)
+            return State { ..state, slider: v, slider_x: forms.slider_offset(value: v, steps: 100) }
+        }
+        edit_name(value) => { return State { ..state, name: value } }
+        submit_name => {
+            if state.name == "" { return State { ..state, name_error: "✕ 请输入指令代号", name_has_error: true } }
+            return State { ..state, name_error: "", name_has_error: false }
+        }
+        edit_freq(value) => { return State { ..state, freq: value } }
+        edit_note(value) => { return State { ..state, note: value } }
+        edit_search(value) => { return State { ..state, search: value } }
+        search_submit => { return state }
+        clear_search => { return State { ..state, search: "" } }
+        cycle_mode => { return State { ..state, orbit_mode: next_mode(value: state.orbit_mode) } }
+        page(value) => {
+            if value < 1 || value > 24 { return state }
+            return State { ..state, page: value }
+        }
+        accordion_toggle(index) => {
+            if state.accordion == index { return State { ..state, accordion: -1 } }
+            return State { ..state, accordion: index }
+        }
+        show_toast => { let next = pop_toast(state: state, title: "同步完成", detail: "全部 4 颗中继卫星握手完成。") return next }
+        hide_toast => { return State { ..state, toast_visible: false, toast_opacity: 0, toast_y: -24 } }
+        row_notice(index) => {
+            if index == 0 { let next = pop_toast(state: state, title: "量子链路", detail: "4 颗中继卫星 · 传输中") return next }
+            if index == 1 { let next = pop_toast(state: state, title: "反应堆核心", detail: "输出 4.2 TW · 在线") return next }
+            if index == 2 { let next = pop_toast(state: state, title: "引力锚", detail: "漂移 0.003° · 警报") return next }
+            let next = pop_toast(state: state, title: "预约窗口", detail: "15 日 · 04:00–06:00 UTC")
+            return next
+        }
+        open_modal => { let next = open_modal_state(state: state) return next }
+        close_modal => { let next = reset_modal(state: state) return next }
+        accept_modal => {
+            let base = reset_modal(state: state)
+            let next = pop_toast(state: base, title: "序列已注入", detail: "引擎预热中 · 4.2s 后点火")
+            return next
+        }
+        open_sheet => { let next = open_sheet_state(state: state) return next }
+        close_sheet => { let next = reset_sheet(state: state) return next }
+        sheet_drag(value) => {
+            var d = value
+            let total = state.sheet_slide + d
+            if total < 0 { d = d - total }
+            if total > 600 { d = d - (total - 600) }
+            return State { ..state, sheet_drag: d }
+        }
+        sheet_drag_end => {
+            let total = state.sheet_slide + state.sheet_drag
+            if total > 140 {
+                let next = reset_sheet(state: state)
+                return next
+            }
+            return State { ..state, sheet_slide: 0 - state.sheet_drag }
+        }
+        open_actions => { let next = open_actions_state(state: state) return next }
+        close_actions => { let next = reset_actions(state: state) return next }
+        cal_prev => {
+            if state.cal_month <= 0 { return state }
+            return State { ..state, cal_month: state.cal_month - 1 }
+        }
+        cal_next => {
+            if state.cal_month >= 2 { return state }
+            return State { ..state, cal_month: state.cal_month + 1 }
+        }
+        cal_toggle_range => {
+            let r = state.cal_range == false
+            return State { ..state, cal_range: r, cal_b: 0, cal_result: cal_format(a: state.cal_a, b: 0) }
+        }
+        cal_pick(day) => {
+            if day <= 0 || day > 31 { return state }
+            if state.cal_range && state.cal_a != 0 && state.cal_b == 0 {
+                return State { ..state, cal_b: day, cal_result: cal_format(a: state.cal_a, b: day) }
+            }
+            return State { ..state, cal_a: day, cal_b: 0, cal_result: cal_format(a: day, b: 0) }
+        }
+        time_h_up => {
+            var h = state.time_h + 1
+            if h >= 24 { h = 0 }
+            return State { ..state, time_h: h }
+        }
+        time_h_down => {
+            var h = state.time_h - 1
+            if h < 0 { h = 23 }
+            return State { ..state, time_h: h }
+        }
+        time_m_up => {
+            var m = state.time_m + 1
+            if m >= 60 { m = 0 }
+            return State { ..state, time_m: m }
+        }
+        time_m_down => {
+            var m = state.time_m - 1
+            if m < 0 { m = 59 }
+            return State { ..state, time_m: m }
+        }
+        pick_color(index) => {
+            if index < 0 || index > 11 { return state }
+            return State { ..state, color_idx: index, color_hex: color_hex_for(index: index) }
+        }
+        edit_hex(value) => { return State { ..state, color_hex: value } }
+        audio_toggle => { return State { ..state, audio_play: state.audio_play == false } }
+        audio_seek(value) => {
+            let v = clamp_i64(value: value, low: 0, high: 100)
+            return State { ..state, audio_progress: v, audio_x: forms.slider_offset(value: v, steps: 100) }
+        }
+        video_toggle => { return State { ..state, video_play: state.video_play == false } }
+        video_seek(value) => {
+            let v = clamp_i64(value: value, low: 0, high: 100)
+            return State { ..state, video_progress: v, video_x: forms.slider_offset(value: v, steps: 100) }
+        }
+        video_full => { return State { ..state, video_full: state.video_full == false } }
+        edit_chat(value) => { return State { ..state, chat_input: value } }
+        send_chat => {
+            if state.chat_input == "" { return state }
+            if state.chat_count == 0 {
+                return State { ..state, chat_extra0: state.chat_input, chat_count: 1, chat_input: "" }
+            }
+            if state.chat_count == 1 {
+                return State { ..state, chat_extra1: state.chat_input, chat_count: 2, chat_input: "" }
+            }
+            return State { ..state, chat_extra1: state.chat_input, chat_input: "" }
+        }
+        load_more => {
+            if state.more_count >= 2 { return state }
+            return State { ..state, more_count: state.more_count + 1 }
+        }
+        open_settings => { return State { ..state, settings_open: true } }
+        close_settings => { return State { ..state, settings_open: false } }
+        pick_bg => {
+            if state.bg_picking != 0 { return state }
+            return State { ..state, bg_pick_req: 1, bg_picking: 1 }
+        }
+        reset_bg => {
+            return State { ..state, bg_preset: 0, bg_is_video: false, bg_has: false, bg_path: "", bg_label: "", bg_pick_req: 0, bg_picking: 0, bg_active: 0, bg_scale: 100 }
+        }
+        bg_picked => {
+            if state.bg_pending != "" {
+                return State { ..state, bg_preset: 0, bg_is_video: false, bg_path: state.bg_pending, bg_has: true, bg_label: state.bg_pending_name,
+                    bg_pending: "", bg_pending_name: "", bg_pick_req: 0, bg_picking: 0, bg_active: 1, bg_scale: 100 }
+            }
+            return State { ..state, bg_pending: "", bg_pending_name: "", bg_pick_req: 0, bg_picking: 0 }
+        }
+        preset_bg(index) => {
+            if index < 0 || index > 3 { return state }
+            if index == 0 { return State { ..state, bg_preset: 0, bg_is_video: false, bg_has: false, bg_path: "", bg_label: "", bg_pick_req: 0, bg_picking: 0, bg_active: 0, bg_scale: 100 } }
+            var label = "预设背景 · 深空壁纸"
+            if index == 2 { label = "预设背景 · 创生之柱" }
+            if index == 3 { label = "预设背景 · 动态视频" }
+            var active = 1
+            if index == 3 { active = 0 }
+            return State { ..state, bg_preset: index, bg_is_video: false, bg_has: false, bg_path: "", bg_label: label, bg_pick_req: 0, bg_picking: 0, bg_active: active, bg_scale: 100 }
+        }
+        video_frame => { return state }
+        frame_tick => { return state }
+        action_pick(index) => {
+            let base = reset_actions(state: state)
+            if index == 0 { let next = pop_toast(state: base, title: "预约跃迁窗口", detail: "15 日 · 04:00–06:00") return next }
+            if index == 1 { let next = pop_toast(state: base, title: "复制配置", detail: "配置 JSON 占位") return next }
+            if index == 2 { let next = pop_toast(state: base, title: "导出日志", detail: "最近 24 小时") return next }
+            let next = pop_toast(state: base, title: "终止序列", detail: "回滚至待机状态")
+            return next
+        }
+    }
+}
+
+pure fn section_index(index: i64) -> string {
+    if index == 0 { return "01" }
+    if index == 1 { return "02" }
+    if index == 2 { return "03" }
+    if index == 3 { return "04" }
+    if index == 4 { return "05" }
+    if index == 5 { return "06" }
+    if index == 6 { return "07" }
+    if index == 7 { return "08" }
+    if index == 8 { return "09" }
+    if index == 9 { return "10" }
+    if index == 10 { return "11" }
+    if index == 11 { return "12" }
+    return "13"
+}
+
+pure fn section_title(index: i64) -> string {
+    if index == 0 { return "材质与令牌" }
+    if index == 1 { return "导航" }
+    if index == 2 { return "液态按钮" }
+    if index == 3 { return "表单" }
+    if index == 4 { return "选择" }
+    if index == 5 { return "卡片与数据" }
+    if index == 6 { return "状态" }
+    if index == 7 { return "反馈" }
+    if index == 8 { return "数据表" }
+    if index == 9 { return "杂项" }
+    if index == 10 { return "高级选择器" }
+    if index == 11 { return "媒体播放器" }
+    return "聊天与交互"
+}
+
+pure fn tab_pane(index: i64) -> string {
+    if index == 0 { return "遥测数据流正常 · 延迟 12ms · 4 颗卫星在线。" }
+    if index == 1 { return "姿态四元数已归一化 · 漂移 0.001°。" }
+    return "反应堆输出 62% · 备用回路待命。"
+}
+
+pure fn sidebar(state: State) -> View {
+    return ui.column(width: Size.fill, height: Size.fill, gap: 8.0, padding: ui.insets_lr(14.0, 14.0), children: [
+        ui.row(width: Size.fill, height: Size.fixed(54.0), gap: 10.0, align: Align.center,
+            padding: ui.insets_lr(10.0, 10.0), children: [
+            ui.box(width: Size.fixed(10.0), height: Size.fixed(10.0), radius: 5.0, border_width: 0.0,
+                background: ui.rgb(r: 131, g: 169, b: 255), child: ui.text(value: "")),
+            ui.text(value: "LUMEN", width: Size.auto, height: Size.fixed(26.0),
+                style: TextStyle { size: 19.0, weight: FontWeight.bold, color: ui.rgb(r: 255, g: 255, b: 255) }),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, child: ui.text(value: "")),
+            ui.text(value: "v3.0 LIQUID", width: Size.auto, height: Size.fixed(16.0), align: Align.center,
+                style: TextStyle { size: 9.5, weight: FontWeight.semibold, color: ui.rgb(r: 146, g: 157, b: 176) })
+        ]),
+        ui.column(width: Size.fill, gap: 2.0, children: [
+            navigation.side_item(tint: state.tint, index: "01", label: "材质与令牌", active: state.section == 0, action: nav(0)),
+            navigation.side_item(tint: state.tint, index: "02", label: "导航", active: state.section == 1, action: nav(1)),
+            navigation.side_item(tint: state.tint, index: "03", label: "液态按钮", active: state.section == 2, action: nav(2)),
+            navigation.side_item(tint: state.tint, index: "04", label: "表单", active: state.section == 3, action: nav(3)),
+            navigation.side_item(tint: state.tint, index: "05", label: "选择", active: state.section == 4, action: nav(4)),
+            navigation.side_item(tint: state.tint, index: "06", label: "卡片与数据", active: state.section == 5, action: nav(5)),
+            navigation.side_item(tint: state.tint, index: "07", label: "状态", active: state.section == 6, action: nav(6)),
+            navigation.side_item(tint: state.tint, index: "08", label: "反馈", active: state.section == 7, action: nav(7)),
+            navigation.side_item(tint: state.tint, index: "09", label: "数据表", active: state.section == 8, action: nav(8)),
+            navigation.side_item(tint: state.tint, index: "10", label: "杂项", active: state.section == 9, action: nav(9)),
+            navigation.side_item(tint: state.tint, index: "11", label: "高级选择器", active: state.section == 10, action: nav(10)),
+            navigation.side_item(tint: state.tint, index: "12", label: "媒体播放器", active: state.section == 11, action: nav(11)),
+            navigation.side_item(tint: state.tint, index: "13", label: "聊天与交互", active: state.section == 12, action: nav(12))
+        ]),
+        ui.box(width: Size.fill, height: Size.fill, border_width: 0.0, child: ui.text(value: "")),
+        ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, background: ui.rgb(r: 44, g: 50, b: 64),
+            child: ui.text(value: "")),
+        ui.text(value: "LUMEN © 2026 · LIQUID GLASS", width: Size.fill, height: Size.fixed(20.0),
+            padding: ui.insets_lr(10.0, 0.0),
+            style: TextStyle { size: 9.5, color: ui.rgb(r: 146, g: 157, b: 176) })
+    ])
+}
+
+pure fn topbar(state: State) -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(56.0), radius: 28.0, border_width: 0.0,
+        padding: ui.insets_lr(16.0, 12.0),
+        backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: state.tint,
+        child: ui.row(width: Size.fill, height: Size.fill, gap: 12.0, align: Align.center, children: [
+            ui.if(condition: state.compact || state.medium,
+                child: button.icon_sm(symbol: "☰", description: "打开导航", action: Event.toggle_menu, tint: state.tint)),
+            ui.column(width: Size.auto, gap: 0.0, children: [
+                ui.text(value: "LUMEN", width: Size.auto, height: Size.fixed(19.0),
+                    style: TextStyle { size: 14.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) }),
+                ui.text(value: "LIQUID GLASS", width: Size.auto, height: Size.fixed(13.0),
+                    style: TextStyle { size: 9.5, color: ui.rgb(r: 146, g: 157, b: 176) })
+            ]),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, child: ui.text(value: "")),
+            ui.if(condition: state.compact == false, child: ui.box(width: Size.fixed(300.0), height: Size.fixed(42.0), border_width: 0.0,
+                child: input.search(tint: state.tint_soft, value: state.search, placeholder: "搜索组件…",
+                    changed: Event.edit_search, submit: Event.search_submit, clear: Event.clear_search))),
+            button.icon_sm(symbol: "⚙", description: "设置", action: Event.open_settings, tint: state.tint)
+        ]))
+}
+
+pure fn content_pad(state: State) -> f64 {
+    if state.compact { return 10.0 }
+    return 22.0
+}
+
+pure fn content(state: State) -> View {
+    return ui.scroll(width: Size.fill, height: Size.fill, axis: "vertical",
+        child: ui.column(width: Size.fill, gap: 16.0, padding: ui.insets_all(content_pad(state: state)), children: [
+            surface.section(index: section_index(index: state.section), title: section_title(index: state.section)),
+            section_view(state: state)
+        ]))
+}
+
+pure fn panel_box(tint: i64, title: string, children: List<View>) -> View {
+    return surface.panel(tint: tint, title: title, children: children)
+}
+
+pure fn chips_section(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 16.0, children: [
+        panel_box(tint: state.tint, title: "SEGMENTED · CHIPS · DATE", children: [
+            selection.segmented(tint: state.tint, offset: state.segment_x,
+                first: "2D", second: "3D", third: "线框",
+                left: segment(0), middle: segment(1), right: segment(2)),
+            ui.row(width: Size.fill, gap: 8.0, wrap: true, height: Size.auto, align: Align.start, children: [
+                selection.chip(tint: state.tint_accent, label: "全部", selected: state.filter == 0, action: filter(0)),
+                selection.chip(tint: state.tint_hi, label: "遥测", selected: state.filter == 1, action: filter(1)),
+                selection.chip(tint: state.tint_hi, label: "跃迁", selected: state.filter == 2, action: filter(2)),
+                selection.chip(tint: state.tint_hi, label: "能源", selected: state.filter == 3, action: filter(3))
+            ]),
+            ui.row(width: Size.fill, gap: 8.0, wrap: true, height: Size.auto, align: Align.start, children: [
+                ui.if(condition: state.chips_mask == 3, child: selection.tag_chip(tint: state.tint, label: "量子链路", remove: chip_remove(0))),
+                ui.if(condition: state.chips_mask == 3 || state.chips_mask == 2, child: selection.tag_chip(tint: state.tint, label: "引力锚", remove: chip_remove(1))),
+                selection.chip_inactive(tint: state.tint_soft, label: "恢复标签", action: Event.chip_reset)
+            ]),
+            ui.row(width: Size.fill, gap: 8.0, wrap: true, height: Size.auto, align: Align.start, children: [
+                selection.date_chip(tint: state.tint, weekday: "TUE", day: "14", selected: state.date_index == 0, action: pick_date(0)),
+                selection.date_chip(tint: state.tint, weekday: "WED", day: "15", selected: state.date_index == 1, action: pick_date(1)),
+                selection.date_chip(tint: state.tint, weekday: "THU", day: "16", selected: state.date_index == 2, action: pick_date(2)),
+                selection.date_chip(tint: state.tint, weekday: "FRI", day: "17", selected: state.date_index == 3, action: pick_date(3)),
+                selection.date_chip(tint: state.tint, weekday: "SAT", day: "18", selected: state.date_index == 4, action: pick_date(4)),
+                selection.date_chip(tint: state.tint, weekday: "SUN", day: "19", selected: state.date_index == 5, action: pick_date(5))
+            ])
+        ])
+    ])
+}
+
+pure fn tokens_section(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 16.0, children: [
+        panel_box(tint: state.tint, title: "GLASS ANATOMY · 四层光学", children: [
+            ui.row(width: Size.fill, gap: 12.0, wrap: true, height: Size.auto, children: [
+                glass_tile(tint: state.tint_soft, label: "① 基底 TINT"),
+                glass_tile(tint: state.tint, label: "② 折射 BLUR"),
+                glass_tile(tint: state.tint_hi, label: "③ 高光 SPECULAR"),
+                glass_tile(tint: state.tint_accent, label: "④ 透镜 EDGE")
+            ])
+        ]),
+        panel_box(tint: state.tint, title: "MATERIAL TOKENS", children: [
+            ui.row(width: Size.fill, gap: 10.0, wrap: true, height: Size.auto, children: [
+                token_swatch(label: "accent", color: ui.rgb(r: 131, g: 169, b: 255)),
+                token_swatch(label: "ok", color: ui.rgb(r: 52, g: 211, b: 153)),
+                token_swatch(label: "warn", color: ui.rgb(r: 251, g: 191, b: 36)),
+                token_swatch(label: "err", color: ui.rgb(r: 248, g: 113, b: 113)),
+                token_swatch(label: "ink", color: ui.rgb(r: 184, g: 192, b: 207))
+            ]),
+            ui.text(value: "Space Grotesk", width: Size.fill, height: Size.fixed(30.0),
+                style: TextStyle { size: 24.0, weight: FontWeight.bold, color: ui.rgb(r: 255, g: 255, b: 255) }),
+            ui.text(value: "Inter — 界面", width: Size.fill, height: Size.fixed(22.0),
+                style: TextStyle { size: 14.0, weight: FontWeight.semibold, color: ui.rgb(r: 184, g: 192, b: 207) }),
+            ui.text(value: "JetBrains Mono — 数据", width: Size.fill, height: Size.fixed(20.0),
+                style: TextStyle { size: 12.5, color: ui.rgb(r: 146, g: 157, b: 176) })
+        ])
+    ])
+}
+
+pure fn glass_tile(tint: i64, label: string) -> View {
+    return ui.box(width: Size.fixed(156.0), height: Size.fixed(106.0), radius: 22.0, border_width: 0.0,
+        backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+        child: ui.stack(width: Size.fill, height: Size.fill, children: [
+            ui.row(width: Size.fill, height: Size.fixed(20.0), align: Align.center, justify: Justify.center,
+                padding: ui.insets_all(10.0), children: [
+                ui.text(value: "Glass", width: Size.fill, height: Size.fill, align: Align.center,
+                    style: TextStyle { size: 13.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) })
+            ]),
+            ui.text(value: label, width: Size.fill, height: Size.fixed(16.0), align: Align.center,
+                style: TextStyle { size: 9.5, color: ui.rgb(r: 146, g: 157, b: 176) })
+        ]))
+}
+
+pure fn token_swatch(label: string, color: Color) -> View {
+    return ui.box(width: Size.fixed(92.0), height: Size.fixed(72.0), radius: 16.0, border_width: 1.0,
+        border: ui.rgb(r: 60, g: 68, b: 86),
+        background: ui.rgb(r: 25, g: 30, b: 41), overflow: "hidden",
+        child: ui.column(width: Size.fill, gap: 0.0, children: [
+            ui.box(width: Size.fill, height: Size.fixed(44.0), border_width: 0.0, background: color, child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(28.0), border_width: 0.0, padding: ui.insets_lr(10.0, 10.0),
+                child: ui.row(width: Size.fill, height: Size.fill, align: Align.center, children: [
+                    ui.text(value: label, width: Size.fill, height: Size.fill, align: Align.start,
+                        style: TextStyle { size: 9.5, color: ui.rgb(r: 146, g: 157, b: 176) })
+                ]))
+        ]))
+}
+
+pure fn navigation_section(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 16.0, children: [
+        panel_box(tint: state.tint, title: "BREADCRUMB · PAGINATION", children: [
+            ui.row(width: Size.fill, height: Size.fixed(32.0), gap: 4.0, align: Align.center, children: [
+                navigation.crumb(label: "舰桥", action: row_notice(0)),
+                navigation.crumb_sep(),
+                navigation.crumb(label: "舰队", action: row_notice(1)),
+                navigation.crumb_sep(),
+                navigation.crumb_current(label: "引力锚")
+            ]),
+            ui.row(width: Size.fill, gap: 6.0, wrap: true, height: Size.auto, align: Align.start, children: [
+                navigation.page_button(tint: state.tint, label: "‹", selected: false, action: page(1)),
+                navigation.page_button(tint: state.tint, label: "1", selected: state.page == 1, action: page(1)),
+                navigation.page_button(tint: state.tint, label: "2", selected: state.page == 2, action: page(2)),
+                navigation.page_button(tint: state.tint, label: "3", selected: state.page == 3, action: page(3)),
+                navigation.page_button(tint: state.tint, label: "…", selected: false, action: page(3)),
+                navigation.page_button(tint: state.tint, label: "24", selected: state.page == 24, action: page(24)),
+                navigation.page_button(tint: state.tint, label: "›", selected: false, action: page(24))
+            ])
+        ]),
+        panel_box(tint: state.tint, title: "TABS", children: [
+            navigation.sliding_tabs(tint: state.tint, offset: state.tab_x,
+                first: "遥测", second: "姿态", third: "能源",
+                left: tab(0), middle: tab(1), right: tab(2)),
+            ui.text(value: tab_pane(index: state.tab), width: Size.fill, height: Size.auto,
+                padding: ui.insets_lr(2.0, 2.0),
+                style: TextStyle { size: 13.5, color: ui.rgb(r: 184, g: 192, b: 207) })
+        ]),
+        panel_box(tint: state.tint, title: "LIST MENU", children: [
+            data.list_row(tint: state.tint, icon: "◈", title: "量子链路", detail: "4 颗中继卫星", badge: "传输中", badge_tone: 0, action: row_notice(0)),
+            surface.divider(),
+            data.list_row(tint: state.tint, icon: "◉", title: "反应堆核心", detail: "输出 4.2 TW", badge: "在线", badge_tone: 1, action: row_notice(1)),
+            surface.divider(),
+            data.list_row(tint: state.tint, icon: "◎", title: "引力锚", detail: "漂移 0.003°", badge: "警报", badge_tone: 3, action: row_notice(2))
+        ])
+    ])
+}
+
+pure fn buttons_section(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 16.0, children: [
+        panel_box(tint: state.tint, title: "VARIANTS · SIZES · STATES", children: [
+            ui.row(width: Size.fill, gap: 12.0, wrap: true, height: Size.auto, children: [
+                button.glass(label: "玻璃", action: Event.show_toast, tint: state.tint),
+                button.primary(label: "着色 Tint", action: Event.show_toast, tint: state.tint_accent),
+                button.glass(label: "Prominent", action: Event.show_toast, tint: state.tint_hi),
+                button.sm(label: "幽灵", action: Event.show_toast, tint: state.tint_soft),
+                button.disabled(label: "禁用", tint: state.tint_soft)
+            ]),
+            ui.row(width: Size.fill, gap: 12.0, wrap: true, height: Size.auto, children: [
+                button.sm(label: "Small", action: Event.show_toast, tint: state.tint),
+                button.glass(label: "Default", action: Event.show_toast, tint: state.tint),
+                button.lg(label: "Large", action: Event.show_toast, tint: state.tint)
+            ]),
+            ui.row(width: Size.fill, gap: 12.0, wrap: true, height: Size.auto, children: [
+                button.loading(label: "注入中", action: Event.show_toast, tint: state.tint_accent),
+                button.icon(symbol: "⚙", description: "设置", action: Event.show_toast, tint: state.tint),
+                button.icon_sm(symbol: "☆", description: "收藏", action: Event.show_toast, tint: state.tint),
+                button.icon(symbol: "⚡", description: "跃迁", action: Event.open_sheet, tint: state.tint_accent)
+            ])
+        ]),
+        panel_box(tint: state.tint, title: "FAB · KEYBOARD", children: [
+            surface.body(label: "右下角玻璃悬浮按钮，点击打开手势 Bottom Sheet。"),
+            ui.row(width: Size.fill, gap: 8.0, height: Size.fixed(30.0), align: Align.center, children: [
+                misc.kbd(tint: state.tint, label: "⌘"),
+                misc.kbd(tint: state.tint, label: "K"),
+                misc.kbd(tint: state.tint, label: "Esc"),
+                misc.kbd(tint: state.tint, label: "Space")
+            ]),
+            ui.row(width: Size.fill, gap: 10.0, wrap: true, height: Size.auto, children: [
+                button.sm(label: "保存预设", action: Event.show_toast, tint: state.tint_soft),
+                button.sm(label: "分享", action: Event.show_toast, tint: state.tint_soft)
+            ])
+        ])
+    ])
+}
+
+pure fn forms_section(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 16.0, children: [
+        panel_box(tint: state.tint, title: "INPUTS", children: [
+            input.field(tint: state.tint_soft, label: "指令代号", value: state.name, placeholder: "输入指令代号",
+                show_error: state.name_has_error, changed: Event.edit_name, submit: Event.submit_name),
+            ui.if(condition: state.name_has_error, child: ui.text(value: state.name_error, width: Size.fill, height: Size.fixed(16.0),
+                style: TextStyle { size: 11.0, color: ui.rgb(r: 248, g: 113, b: 113) })),
+            input.field(tint: state.tint_soft, label: "信标频率", value: state.freq, placeholder: "1420.405 MHz",
+                show_error: false, changed: Event.edit_freq, submit: Event.submit_name),
+            input.textarea(tint: state.tint_soft, label: "任务备注", value: state.note, placeholder: "跃迁走廊备注…", changed: Event.edit_note),
+            input.select(tint: state.tint_soft, label: mode_label(value: state.orbit_mode), action: Event.cycle_mode),
+            input.search(tint: state.tint_soft, value: state.search, placeholder: "搜索信标…",
+                changed: Event.edit_search, submit: Event.search_submit, clear: Event.clear_search)
+        ]),
+        panel_box(tint: state.tint, title: "CONTROLS", children: [
+            forms.toggle(label: "引擎待命", checked: state.switch_a, offset: state.switch_a_x, action: Event.toggle_switch_a, tint: state.tint),
+            forms.toggle(label: "深空信标广播", checked: state.switch_b, offset: state.switch_b_x, action: Event.toggle_switch_b, tint: state.tint),
+            forms.checkbox(tint: state.tint, label: "自动导航锁定", checked: state.check_a, action: Event.toggle_check_a),
+            forms.checkbox(tint: state.tint, label: "自动校验频率", checked: state.check_b, action: Event.toggle_check_b),
+            forms.radio(tint: state.tint, label: "轨道模式 A", selected: state.radio == 0, action: radio(0)),
+            forms.radio(tint: state.tint, label: "轨道模式 B", selected: state.radio == 1, action: radio(1)),
+            ui.row(width: Size.fill, height: Size.fixed(44.0), gap: 12.0, align: Align.center, children: [
+                forms.stepper(tint: state.tint, value: state.step, low: 0, high: 9, dec: Event.step_down, inc: Event.step_up),
+                ui.text(value: "目标数量 0 – 9", width: Size.fill, height: Size.fixed(20.0), align: Align.center,
+                    style: TextStyle { size: 12.5, color: ui.rgb(r: 146, g: 157, b: 176) })
+            ]),
+            ui.row(width: Size.fill, height: Size.fixed(40.0), align: Align.center, justify: Justify.center, children: [
+                forms.slider(tint: state.tint_soft, value: state.slider, steps: 100,
+                    offset: state.slider_x, changed: slider(state.slider))
+            ]),
+            ui.text(value: "${state.slider}%", width: Size.fill, height: Size.fixed(18.0), align: Align.end,
+                style: TextStyle { size: 12.5, weight: FontWeight.semibold, color: ui.rgb(r: 131, g: 169, b: 255) })
+        ])
+    ])
+}
+
+pure fn adaptive_pair(state: State, left: View, right: View) -> View {
+    if state.compact {
+        return ui.column(width: Size.fill, gap: 16.0, children: [left, right])
+    }
+    return ui.row(width: Size.fill, gap: 16.0, wrap: true, height: Size.auto, align: Align.start, children: [
+        ui.box(width: Size.fraction(0.47), height: Size.auto, border_width: 0.0, child: left),
+        ui.box(width: Size.fraction(0.47), height: Size.auto, border_width: 0.0, child: right)
+    ])
+}
+
+pure fn card_triple(state: State, first: View, second: View, third: View) -> View {
+    if state.compact {
+        return ui.column(width: Size.fill, gap: 16.0, children: [first, second, third])
+    }
+    return ui.row(width: Size.fill, gap: 16.0, wrap: true, height: Size.auto, align: Align.start, children: [
+        ui.box(width: Size.fraction(0.34), height: Size.auto, border_width: 0.0, child: first),
+        ui.box(width: Size.fraction(0.30), height: Size.auto, border_width: 0.0, child: second),
+        ui.box(width: Size.fraction(0.28), height: Size.auto, border_width: 0.0, child: third)
+    ])
+}
+
+pure fn cards_section(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 16.0, children: [
+        card_triple(state: state,
+            first: data.hero_card(tint: state.tint, tag: "QUANTUM LINK", value: "1,420.4", unit: "MHz",
+                detail: "◈ LINK STABLE · 0.3% DRIFT", height: 150.0),
+            second: data.stat_card(tint: state.tint, label: "INTEGRITY", value: "98.4", unit: "%",
+                delta: "▲ 2.1% / 24H", height: 150.0),
+            third: data.stat_card(tint: state.tint, label: "REACTOR", value: "4.2", unit: "TW",
+                delta: "▲ NOMINAL", height: 150.0)),
+        card_triple(state: state,
+            first: data.info_card(tint: state.tint, icon: "◈", title: "量子链路",
+                detail: "跨星区纠缠通信，延迟低于光速极限 0.3%。", tone: 0, height: 172.0),
+            second: data.info_card(tint: state.tint, icon: "◉", title: "引力锚定",
+                detail: "微重力姿态漂移 < 0.002°。", tone: 1, height: 172.0),
+            third: data.info_card(tint: state.tint, icon: "◐", title: "生命维持",
+                detail: "O₂ 循环，覆盖 A–C 全部舱段。", tone: 2, height: 172.0)),
+        panel_box(tint: state.tint, title: "AVATAR STACK", children: [
+            ui.row(width: Size.fill, gap: 10.0, wrap: true, height: Size.auto, children: [
+                data.avatar(initials: "LC", tone: 0),
+                data.avatar(initials: "MK", tone: 1),
+                data.avatar(initials: "AR", tone: 2),
+                data.avatar(initials: "IV", tone: 3),
+                data.avatar_more(label: "+9"),
+                button.sm(label: "呼叫全舰", action: Event.show_toast, tint: state.tint_accent)
+            ])
+        ])
+    ])
+}
+
+pure fn status_rings(state: State) -> View {
+    if state.compact {
+        return ui.column(width: Size.fill, gap: 12.0, children: [
+            ui.row(width: Size.fill, gap: 16.0, height: Size.fixed(100.0), align: Align.center, children: [
+                status.ring(tint: state.tint, percent: state.ring_percent, label: "75%"),
+                status.orbiter(angle: state.spin, ok_tone: false),
+                status.orbiter(angle: state.spin, ok_tone: true)
+            ]),
+            ui.text(value: "环由 GPU SDF 圆弧绘制 · 连续角度", width: Size.fill, height: Size.fixed(20.0),
+                style: TextStyle { size: 11.5, color: ui.rgb(r: 146, g: 157, b: 176) })
+        ])
+    }
+    return ui.row(width: Size.fill, gap: 20.0, height: Size.fixed(100.0), align: Align.center, children: [
+        status.ring(tint: state.tint, percent: state.ring_percent, label: "75%"),
+        status.orbiter(angle: state.spin, ok_tone: false),
+        status.orbiter(angle: state.spin, ok_tone: true),
+        ui.text(value: "环由 GPU SDF 圆弧绘制 · 连续角度", width: Size.fill, height: Size.fixed(20.0),
+            style: TextStyle { size: 11.5, color: ui.rgb(r: 146, g: 157, b: 176) })
+    ])
+}
+
+pure fn status_section(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 16.0, children: [
+        panel_box(tint: state.tint, title: "PILL · PROGRESS · RING", children: [
+            ui.row(width: Size.fill, gap: 8.0, wrap: true, height: Size.auto, children: [
+                status.pill(tint: state.tint, label: "传输中", tone: 0),
+                status.pill(tint: state.tint, label: "在线", tone: 1),
+                status.pill(tint: state.tint, label: "低电量", tone: 2),
+                status.pill(tint: state.tint, label: "警报", tone: 3),
+                status.pill(tint: state.tint, label: "SYS-0x4F2A", tone: 4)
+            ]),
+            status.progress(percent: state.slider),
+            ui.text(value: "上传进度 ${state.slider}% · GPU SDF 渐变 + 圆弧原语", width: Size.fill, height: Size.fixed(18.0),
+                style: TextStyle { size: 11.0, color: ui.rgb(r: 146, g: 157, b: 176) }),
+            status_rings(state: state)
+        ]),
+        panel_box(tint: state.tint, title: "SKELETON · EMPTY", children: [
+            ui.row(width: Size.fill, height: Size.fixed(44.0), gap: 14.0, align: Align.center, children: [
+                status.skeleton(width: 42.0, height: 42.0, radius: 14.0, pulse: state.shimmer_x),
+                ui.column(width: Size.fill, gap: 8.0, children: [
+                    status.skeleton(width: 200.0, height: 13.0, radius: 7.0, pulse: state.shimmer_x),
+                    status.skeleton(width: 130.0, height: 10.0, radius: 6.0, pulse: state.shimmer_x)
+                ])
+            ]),
+            status.empty_state(tint: state.tint, icon: "⌖", title: "暂无信标信号",
+                detail: "跃迁窗口开启后，附近信标将自动出现。")
+        ])
+    ])
+}
+
+pure fn feedback_section(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 16.0, children: [
+        panel_box(tint: state.tint, title: "ALERTS", children: [
+            feedback.alert(tint: state.tint, title: "校准完成", detail: "引力锚定已锁定，漂移误差 0.001°。", tone: 0),
+            feedback.alert(tint: state.tint, title: "同步成功", detail: "全部 4 颗中继卫星握手完成。", tone: 1),
+            feedback.alert(tint: state.tint, title: "能源警告", detail: "反应堆输出降至 62%，建议切换备用回路。", tone: 2),
+            feedback.alert(tint: state.tint, title: "引力锚警报", detail: "姿态漂移 0.003°，超出阈值。", tone: 3)
+        ]),
+        panel_box(tint: state.tint, title: "TRIGGERS", children: [
+            ui.row(width: Size.fill, gap: 12.0, wrap: true, height: Size.auto, children: [
+                button.primary(label: "玻璃 Toast", action: Event.show_toast, tint: state.tint_accent),
+                button.glass(label: "玻璃 Dialog", action: Event.open_modal, tint: state.tint),
+                button.glass(label: "Bottom Sheet", action: Event.open_sheet, tint: state.tint),
+                button.glass(label: "Action Sheet", action: Event.open_actions, tint: state.tint)
+            ])
+        ])
+    ])
+}
+
+pure fn table_section(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 16.0, children: [
+        table.table(tint: state.tint,
+            header: table.table_header(cells: [
+                table.th(label: "船员", width: 144.0),
+                table.th(label: "编号", width: 62.0),
+                table.th(label: "模块", width: 62.0),
+                table.th_num(label: "同步率", width: 56.0),
+                table.th(label: "状态", width: 86.0),
+                table.th(label: "", width: 40.0)
+            ]),
+            rows: [
+                table.table_row(cells: [
+                    table.crew_cell(initials: "LC", tone: 0, name: "E. Chen", width: 144.0),
+                    table.td_mono(label: "CR-0042", width: 62.0),
+                    table.td(label: "导航", width: 62.0),
+                    table.td_num(label: "99.2%", width: 56.0),
+                    table.status_cell(tint: state.tint, label: "在线", tone: 1, width: 86.0),
+                    table.menu_cell(tint: state.tint, action: row_notice(0), width: 40.0)
+                ]),
+                table.table_row(cells: [
+                    table.crew_cell(initials: "MK", tone: 1, name: "M. Kowalski", width: 144.0),
+                    table.td_mono(label: "CR-0117", width: 62.0),
+                    table.td(label: "能源", width: 62.0),
+                    table.td_num(label: "97.8%", width: 56.0),
+                    table.status_cell(tint: state.tint, label: "传输中", tone: 0, width: 86.0),
+                    table.menu_cell(tint: state.tint, action: row_notice(1), width: 40.0)
+                ]),
+                table.table_row(cells: [
+                    table.crew_cell(initials: "AR", tone: 2, name: "A. Reyes", width: 144.0),
+                    table.td_mono(label: "CR-0203", width: 62.0),
+                    table.td(label: "生命维持", width: 62.0),
+                    table.td_num(label: "88.1%", width: 56.0),
+                    table.status_cell(tint: state.tint, label: "低电量", tone: 2, width: 86.0),
+                    table.menu_cell(tint: state.tint, action: row_notice(2), width: 40.0)
+                ]),
+                table.table_row(cells: [
+                    table.crew_cell(initials: "IV", tone: 3, name: "I. Volkov", width: 144.0),
+                    table.td_mono(label: "CR-0311", width: 62.0),
+                    table.td(label: "引力锚", width: 62.0),
+                    table.td_num(label: "71.4%", width: 56.0),
+                    table.status_cell(tint: state.tint, label: "警报", tone: 3, width: 86.0),
+                    table.menu_cell(tint: state.tint, action: row_notice(3), width: 40.0)
+                ])
+            ],
+            min_width: 520.0)
+    ])
+}
+
+pure fn misc_section(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 16.0, children: [
+        panel_box(tint: state.tint, title: "ACCORDION", children: [
+            misc.accordion(tint: state.tint, title: "什么是跃迁序列？", expanded: state.accordion == 0, toggle: accordion_toggle(0), children: [
+                surface.body(label: "引擎预热 4.2 秒后进入量子叠加态，沿信标走廊完成折叠跃迁。全程需舰长授权。")
+            ]),
+            misc.accordion(tint: state.tint, title: "走廊扫描多久一次？", expanded: state.accordion == 1, toggle: accordion_toggle(1), children: [
+                surface.body(label: "碎片带活跃期每 12 分钟一次，静默期每 2 小时一次。")
+            ]),
+            misc.accordion(tint: state.tint, title: "备用回路如何切换？", expanded: state.accordion == 2, toggle: accordion_toggle(2), children: [
+                surface.body(label: "能源输出低于 65% 时自动提示，确认后 0.8 秒内完成切换。")
+            ])
+        ]),
+        panel_box(tint: state.tint, title: "BREAKPOINTS", children: [
+            misc.breakpoint_row(tint: state.tint, label: "🖥 Desktop", detail: "≥1024 · 玻璃侧栏"),
+            misc.breakpoint_row(tint: state.tint, label: "📱 Tablet", detail: "641–1023 · 抽屉"),
+            misc.breakpoint_row(tint: state.tint, label: "📲 Mobile", detail: "≤640 · 单列+底部弹层")
+        ])
+    ])
+}
+
+pure fn cal_grid(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 4.0, children: [
+                ui.row(width: Size.fill, gap: 4.0, children: [
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(26.0), border_width: 0.0,
+                        child: extras.weekday_cell(label: "一")),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(26.0), border_width: 0.0,
+                        child: extras.weekday_cell(label: "二")),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(26.0), border_width: 0.0,
+                        child: extras.weekday_cell(label: "三")),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(26.0), border_width: 0.0,
+                        child: extras.weekday_cell(label: "四")),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(26.0), border_width: 0.0,
+                        child: extras.weekday_cell(label: "五")),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(26.0), border_width: 0.0,
+                        child: extras.weekday_cell(label: "六")),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(26.0), border_width: 0.0,
+                        child: extras.weekday_cell(label: "日")),
+                ]),
+        ui.if(condition: state.cal_month == 0, child: ui.column(width: Size.fill, gap: 4.0, children: [
+                ui.row(width: Size.fill, gap: 4.0, children: [
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "1", day: 1,
+                            selected: state.cal_a == 1 || state.cal_b == 1,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 1 > state.cal_a && 1 < state.cal_b,
+                            action: cal_pick(1)))
+                ]),
+                ui.row(width: Size.fill, gap: 4.0, children: [
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "2", day: 2,
+                            selected: state.cal_a == 2 || state.cal_b == 2,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 2 > state.cal_a && 2 < state.cal_b,
+                            action: cal_pick(2))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "3", day: 3,
+                            selected: state.cal_a == 3 || state.cal_b == 3,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 3 > state.cal_a && 3 < state.cal_b,
+                            action: cal_pick(3))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "4", day: 4,
+                            selected: state.cal_a == 4 || state.cal_b == 4,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 4 > state.cal_a && 4 < state.cal_b,
+                            action: cal_pick(4))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "5", day: 5,
+                            selected: state.cal_a == 5 || state.cal_b == 5,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 5 > state.cal_a && 5 < state.cal_b,
+                            action: cal_pick(5))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "6", day: 6,
+                            selected: state.cal_a == 6 || state.cal_b == 6,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 6 > state.cal_a && 6 < state.cal_b,
+                            action: cal_pick(6))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "7", day: 7,
+                            selected: state.cal_a == 7 || state.cal_b == 7,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 7 > state.cal_a && 7 < state.cal_b,
+                            action: cal_pick(7))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "8", day: 8,
+                            selected: state.cal_a == 8 || state.cal_b == 8,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 8 > state.cal_a && 8 < state.cal_b,
+                            action: cal_pick(8)))
+                ]),
+                ui.row(width: Size.fill, gap: 4.0, children: [
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "9", day: 9,
+                            selected: state.cal_a == 9 || state.cal_b == 9,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 9 > state.cal_a && 9 < state.cal_b,
+                            action: cal_pick(9))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "10", day: 10,
+                            selected: state.cal_a == 10 || state.cal_b == 10,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 10 > state.cal_a && 10 < state.cal_b,
+                            action: cal_pick(10))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "11", day: 11,
+                            selected: state.cal_a == 11 || state.cal_b == 11,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 11 > state.cal_a && 11 < state.cal_b,
+                            action: cal_pick(11))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "12", day: 12,
+                            selected: state.cal_a == 12 || state.cal_b == 12,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 12 > state.cal_a && 12 < state.cal_b,
+                            action: cal_pick(12))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "13", day: 13,
+                            selected: state.cal_a == 13 || state.cal_b == 13,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 13 > state.cal_a && 13 < state.cal_b,
+                            action: cal_pick(13))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "14", day: 14,
+                            selected: state.cal_a == 14 || state.cal_b == 14,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 14 > state.cal_a && 14 < state.cal_b,
+                            action: cal_pick(14))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "15", day: 15,
+                            selected: state.cal_a == 15 || state.cal_b == 15,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 15 > state.cal_a && 15 < state.cal_b,
+                            action: cal_pick(15)))
+                ]),
+                ui.row(width: Size.fill, gap: 4.0, children: [
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "16", day: 16,
+                            selected: state.cal_a == 16 || state.cal_b == 16,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 16 > state.cal_a && 16 < state.cal_b,
+                            action: cal_pick(16))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "17", day: 17,
+                            selected: state.cal_a == 17 || state.cal_b == 17,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 17 > state.cal_a && 17 < state.cal_b,
+                            action: cal_pick(17))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "18", day: 18,
+                            selected: state.cal_a == 18 || state.cal_b == 18,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 18 > state.cal_a && 18 < state.cal_b,
+                            action: cal_pick(18))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "19", day: 19,
+                            selected: state.cal_a == 19 || state.cal_b == 19,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 19 > state.cal_a && 19 < state.cal_b,
+                            action: cal_pick(19))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "20", day: 20,
+                            selected: state.cal_a == 20 || state.cal_b == 20,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 20 > state.cal_a && 20 < state.cal_b,
+                            action: cal_pick(20))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "21", day: 21,
+                            selected: state.cal_a == 21 || state.cal_b == 21,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 21 > state.cal_a && 21 < state.cal_b,
+                            action: cal_pick(21))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "22", day: 22,
+                            selected: state.cal_a == 22 || state.cal_b == 22,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 22 > state.cal_a && 22 < state.cal_b,
+                            action: cal_pick(22)))
+                ]),
+                ui.row(width: Size.fill, gap: 4.0, children: [
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "23", day: 23,
+                            selected: state.cal_a == 23 || state.cal_b == 23,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 23 > state.cal_a && 23 < state.cal_b,
+                            action: cal_pick(23))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "24", day: 24,
+                            selected: state.cal_a == 24 || state.cal_b == 24,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 24 > state.cal_a && 24 < state.cal_b,
+                            action: cal_pick(24))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "25", day: 25,
+                            selected: state.cal_a == 25 || state.cal_b == 25,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 25 > state.cal_a && 25 < state.cal_b,
+                            action: cal_pick(25))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "26", day: 26,
+                            selected: state.cal_a == 26 || state.cal_b == 26,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 26 > state.cal_a && 26 < state.cal_b,
+                            action: cal_pick(26))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "27", day: 27,
+                            selected: state.cal_a == 27 || state.cal_b == 27,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 27 > state.cal_a && 27 < state.cal_b,
+                            action: cal_pick(27))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "28", day: 28,
+                            selected: state.cal_a == 28 || state.cal_b == 28,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 28 > state.cal_a && 28 < state.cal_b,
+                            action: cal_pick(28))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "29", day: 29,
+                            selected: state.cal_a == 29 || state.cal_b == 29,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 29 > state.cal_a && 29 < state.cal_b,
+                            action: cal_pick(29)))
+                ]),
+                ui.row(width: Size.fill, gap: 4.0, children: [
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "30", day: 30,
+                            selected: state.cal_a == 30 || state.cal_b == 30,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 30 > state.cal_a && 30 < state.cal_b,
+                            action: cal_pick(30))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0)))
+                ])
+        ])),
+        ui.if(condition: state.cal_month == 1, child: ui.column(width: Size.fill, gap: 4.0, children: [
+                ui.row(width: Size.fill, gap: 4.0, children: [
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "1", day: 1,
+                            selected: state.cal_a == 1 || state.cal_b == 1,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 1 > state.cal_a && 1 < state.cal_b,
+                            action: cal_pick(1))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "2", day: 2,
+                            selected: state.cal_a == 2 || state.cal_b == 2,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 2 > state.cal_a && 2 < state.cal_b,
+                            action: cal_pick(2))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "3", day: 3,
+                            selected: state.cal_a == 3 || state.cal_b == 3,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 3 > state.cal_a && 3 < state.cal_b,
+                            action: cal_pick(3))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "4", day: 4,
+                            selected: state.cal_a == 4 || state.cal_b == 4,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 4 > state.cal_a && 4 < state.cal_b,
+                            action: cal_pick(4))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "5", day: 5,
+                            selected: state.cal_a == 5 || state.cal_b == 5,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 5 > state.cal_a && 5 < state.cal_b,
+                            action: cal_pick(5))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "6", day: 6,
+                            selected: state.cal_a == 6 || state.cal_b == 6,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 6 > state.cal_a && 6 < state.cal_b,
+                            action: cal_pick(6)))
+                ]),
+                ui.row(width: Size.fill, gap: 4.0, children: [
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "7", day: 7,
+                            selected: state.cal_a == 7 || state.cal_b == 7,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 7 > state.cal_a && 7 < state.cal_b,
+                            action: cal_pick(7))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "8", day: 8,
+                            selected: state.cal_a == 8 || state.cal_b == 8,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 8 > state.cal_a && 8 < state.cal_b,
+                            action: cal_pick(8))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "9", day: 9,
+                            selected: state.cal_a == 9 || state.cal_b == 9,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 9 > state.cal_a && 9 < state.cal_b,
+                            action: cal_pick(9))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "10", day: 10,
+                            selected: state.cal_a == 10 || state.cal_b == 10,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 10 > state.cal_a && 10 < state.cal_b,
+                            action: cal_pick(10))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "11", day: 11,
+                            selected: state.cal_a == 11 || state.cal_b == 11,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 11 > state.cal_a && 11 < state.cal_b,
+                            action: cal_pick(11))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "12", day: 12,
+                            selected: state.cal_a == 12 || state.cal_b == 12,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 12 > state.cal_a && 12 < state.cal_b,
+                            action: cal_pick(12))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "13", day: 13,
+                            selected: state.cal_a == 13 || state.cal_b == 13,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 13 > state.cal_a && 13 < state.cal_b,
+                            action: cal_pick(13)))
+                ]),
+                ui.row(width: Size.fill, gap: 4.0, children: [
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "14", day: 14,
+                            selected: state.cal_a == 14 || state.cal_b == 14,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 14 > state.cal_a && 14 < state.cal_b,
+                            action: cal_pick(14))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "15", day: 15,
+                            selected: state.cal_a == 15 || state.cal_b == 15,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 15 > state.cal_a && 15 < state.cal_b,
+                            action: cal_pick(15))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "16", day: 16,
+                            selected: state.cal_a == 16 || state.cal_b == 16,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 16 > state.cal_a && 16 < state.cal_b,
+                            action: cal_pick(16))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "17", day: 17,
+                            selected: state.cal_a == 17 || state.cal_b == 17,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 17 > state.cal_a && 17 < state.cal_b,
+                            action: cal_pick(17))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "18", day: 18,
+                            selected: state.cal_a == 18 || state.cal_b == 18,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 18 > state.cal_a && 18 < state.cal_b,
+                            action: cal_pick(18))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "19", day: 19,
+                            selected: state.cal_a == 19 || state.cal_b == 19,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 19 > state.cal_a && 19 < state.cal_b,
+                            action: cal_pick(19))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "20", day: 20,
+                            selected: state.cal_a == 20 || state.cal_b == 20,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 20 > state.cal_a && 20 < state.cal_b,
+                            action: cal_pick(20)))
+                ]),
+                ui.row(width: Size.fill, gap: 4.0, children: [
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "21", day: 21,
+                            selected: state.cal_a == 21 || state.cal_b == 21,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 21 > state.cal_a && 21 < state.cal_b,
+                            action: cal_pick(21))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "22", day: 22,
+                            selected: state.cal_a == 22 || state.cal_b == 22,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 22 > state.cal_a && 22 < state.cal_b,
+                            action: cal_pick(22))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "23", day: 23,
+                            selected: state.cal_a == 23 || state.cal_b == 23,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 23 > state.cal_a && 23 < state.cal_b,
+                            action: cal_pick(23))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "24", day: 24,
+                            selected: state.cal_a == 24 || state.cal_b == 24,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 24 > state.cal_a && 24 < state.cal_b,
+                            action: cal_pick(24))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "25", day: 25,
+                            selected: state.cal_a == 25 || state.cal_b == 25,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 25 > state.cal_a && 25 < state.cal_b,
+                            action: cal_pick(25))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "26", day: 26,
+                            selected: state.cal_a == 26 || state.cal_b == 26,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 26 > state.cal_a && 26 < state.cal_b,
+                            action: cal_pick(26))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "27", day: 27,
+                            selected: state.cal_a == 27 || state.cal_b == 27,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 27 > state.cal_a && 27 < state.cal_b,
+                            action: cal_pick(27)))
+                ]),
+                ui.row(width: Size.fill, gap: 4.0, children: [
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "28", day: 28,
+                            selected: state.cal_a == 28 || state.cal_b == 28,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 28 > state.cal_a && 28 < state.cal_b,
+                            action: cal_pick(28))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "29", day: 29,
+                            selected: state.cal_a == 29 || state.cal_b == 29,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 29 > state.cal_a && 29 < state.cal_b,
+                            action: cal_pick(29))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "30", day: 30,
+                            selected: state.cal_a == 30 || state.cal_b == 30,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 30 > state.cal_a && 30 < state.cal_b,
+                            action: cal_pick(30))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "31", day: 31,
+                            selected: state.cal_a == 31 || state.cal_b == 31,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 31 > state.cal_a && 31 < state.cal_b,
+                            action: cal_pick(31))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0)))
+                ]),
+                ui.row(width: Size.fill, gap: 4.0, children: [
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0)))
+                ])
+        ])),
+        ui.if(condition: state.cal_month == 2, child: ui.column(width: Size.fill, gap: 4.0, children: [
+                ui.row(width: Size.fill, gap: 4.0, children: [
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "1", day: 1,
+                            selected: state.cal_a == 1 || state.cal_b == 1,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 1 > state.cal_a && 1 < state.cal_b,
+                            action: cal_pick(1))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "2", day: 2,
+                            selected: state.cal_a == 2 || state.cal_b == 2,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 2 > state.cal_a && 2 < state.cal_b,
+                            action: cal_pick(2))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "3", day: 3,
+                            selected: state.cal_a == 3 || state.cal_b == 3,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 3 > state.cal_a && 3 < state.cal_b,
+                            action: cal_pick(3)))
+                ]),
+                ui.row(width: Size.fill, gap: 4.0, children: [
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "4", day: 4,
+                            selected: state.cal_a == 4 || state.cal_b == 4,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 4 > state.cal_a && 4 < state.cal_b,
+                            action: cal_pick(4))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "5", day: 5,
+                            selected: state.cal_a == 5 || state.cal_b == 5,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 5 > state.cal_a && 5 < state.cal_b,
+                            action: cal_pick(5))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "6", day: 6,
+                            selected: state.cal_a == 6 || state.cal_b == 6,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 6 > state.cal_a && 6 < state.cal_b,
+                            action: cal_pick(6))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "7", day: 7,
+                            selected: state.cal_a == 7 || state.cal_b == 7,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 7 > state.cal_a && 7 < state.cal_b,
+                            action: cal_pick(7))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "8", day: 8,
+                            selected: state.cal_a == 8 || state.cal_b == 8,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 8 > state.cal_a && 8 < state.cal_b,
+                            action: cal_pick(8))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "9", day: 9,
+                            selected: state.cal_a == 9 || state.cal_b == 9,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 9 > state.cal_a && 9 < state.cal_b,
+                            action: cal_pick(9))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "10", day: 10,
+                            selected: state.cal_a == 10 || state.cal_b == 10,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 10 > state.cal_a && 10 < state.cal_b,
+                            action: cal_pick(10)))
+                ]),
+                ui.row(width: Size.fill, gap: 4.0, children: [
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "11", day: 11,
+                            selected: state.cal_a == 11 || state.cal_b == 11,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 11 > state.cal_a && 11 < state.cal_b,
+                            action: cal_pick(11))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "12", day: 12,
+                            selected: state.cal_a == 12 || state.cal_b == 12,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 12 > state.cal_a && 12 < state.cal_b,
+                            action: cal_pick(12))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "13", day: 13,
+                            selected: state.cal_a == 13 || state.cal_b == 13,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 13 > state.cal_a && 13 < state.cal_b,
+                            action: cal_pick(13))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "14", day: 14,
+                            selected: state.cal_a == 14 || state.cal_b == 14,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 14 > state.cal_a && 14 < state.cal_b,
+                            action: cal_pick(14))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "15", day: 15,
+                            selected: state.cal_a == 15 || state.cal_b == 15,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 15 > state.cal_a && 15 < state.cal_b,
+                            action: cal_pick(15))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "16", day: 16,
+                            selected: state.cal_a == 16 || state.cal_b == 16,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 16 > state.cal_a && 16 < state.cal_b,
+                            action: cal_pick(16))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "17", day: 17,
+                            selected: state.cal_a == 17 || state.cal_b == 17,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 17 > state.cal_a && 17 < state.cal_b,
+                            action: cal_pick(17)))
+                ]),
+                ui.row(width: Size.fill, gap: 4.0, children: [
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "18", day: 18,
+                            selected: state.cal_a == 18 || state.cal_b == 18,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 18 > state.cal_a && 18 < state.cal_b,
+                            action: cal_pick(18))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "19", day: 19,
+                            selected: state.cal_a == 19 || state.cal_b == 19,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 19 > state.cal_a && 19 < state.cal_b,
+                            action: cal_pick(19))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "20", day: 20,
+                            selected: state.cal_a == 20 || state.cal_b == 20,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 20 > state.cal_a && 20 < state.cal_b,
+                            action: cal_pick(20))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "21", day: 21,
+                            selected: state.cal_a == 21 || state.cal_b == 21,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 21 > state.cal_a && 21 < state.cal_b,
+                            action: cal_pick(21))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "22", day: 22,
+                            selected: state.cal_a == 22 || state.cal_b == 22,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 22 > state.cal_a && 22 < state.cal_b,
+                            action: cal_pick(22))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "23", day: 23,
+                            selected: state.cal_a == 23 || state.cal_b == 23,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 23 > state.cal_a && 23 < state.cal_b,
+                            action: cal_pick(23))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "24", day: 24,
+                            selected: state.cal_a == 24 || state.cal_b == 24,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 24 > state.cal_a && 24 < state.cal_b,
+                            action: cal_pick(24)))
+                ]),
+                ui.row(width: Size.fill, gap: 4.0, children: [
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "25", day: 25,
+                            selected: state.cal_a == 25 || state.cal_b == 25,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 25 > state.cal_a && 25 < state.cal_b,
+                            action: cal_pick(25))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "26", day: 26,
+                            selected: state.cal_a == 26 || state.cal_b == 26,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 26 > state.cal_a && 26 < state.cal_b,
+                            action: cal_pick(26))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "27", day: 27,
+                            selected: state.cal_a == 27 || state.cal_b == 27,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 27 > state.cal_a && 27 < state.cal_b,
+                            action: cal_pick(27))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "28", day: 28,
+                            selected: state.cal_a == 28 || state.cal_b == 28,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 28 > state.cal_a && 28 < state.cal_b,
+                            action: cal_pick(28))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "29", day: 29,
+                            selected: state.cal_a == 29 || state.cal_b == 29,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 29 > state.cal_a && 29 < state.cal_b,
+                            action: cal_pick(29))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "30", day: 30,
+                            selected: state.cal_a == 30 || state.cal_b == 30,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 30 > state.cal_a && 30 < state.cal_b,
+                            action: cal_pick(30))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "31", day: 31,
+                            selected: state.cal_a == 31 || state.cal_b == 31,
+                            in_range: state.cal_range && state.cal_a != 0 && state.cal_b != 0 && 31 > state.cal_a && 31 < state.cal_b,
+                            action: cal_pick(31)))
+                ]),
+                ui.row(width: Size.fill, gap: 4.0, children: [
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0))),
+                    ui.box(width: Size.fraction(0.13), height: Size.fixed(36.0), border_width: 0.0, child:
+                        extras.cal_cell(tint: state.tint_accent, label: "", day: 0, selected: false, in_range: false, action: cal_pick(0)))
+                ])
+        ])),
+    ])
+}
+
+pure fn color_preview(idx: i64) -> View {
+    return ui.stack(width: Size.fill, height: Size.fixed(34.0), children: [
+        ui.if(condition: idx == 0, child: ui.box(width: Size.fill, height: Size.fill, radius: 10.0, border_width: 0.0,
+            background: ui.rgb(r: 65, g: 105, b: 219), child: ui.text(value: ""))),
+        ui.if(condition: idx == 1, child: ui.box(width: Size.fill, height: Size.fill, radius: 10.0, border_width: 0.0,
+            background: ui.rgb(r: 131, g: 169, b: 255), child: ui.text(value: ""))),
+        ui.if(condition: idx == 2, child: ui.box(width: Size.fill, height: Size.fill, radius: 10.0, border_width: 0.0,
+            background: ui.rgb(r: 139, g: 92, b: 246), child: ui.text(value: ""))),
+        ui.if(condition: idx == 3, child: ui.box(width: Size.fill, height: Size.fill, radius: 10.0, border_width: 0.0,
+            background: ui.rgb(r: 219, g: 112, b: 147), child: ui.text(value: ""))),
+        ui.if(condition: idx == 4, child: ui.box(width: Size.fill, height: Size.fill, radius: 10.0, border_width: 0.0,
+            background: ui.rgb(r: 239, g: 68, b: 68), child: ui.text(value: ""))),
+        ui.if(condition: idx == 5, child: ui.box(width: Size.fill, height: Size.fill, radius: 10.0, border_width: 0.0,
+            background: ui.rgb(r: 245, g: 158, b: 11), child: ui.text(value: ""))),
+        ui.if(condition: idx == 6, child: ui.box(width: Size.fill, height: Size.fill, radius: 10.0, border_width: 0.0,
+            background: ui.rgb(r: 16, g: 185, b: 129), child: ui.text(value: ""))),
+        ui.if(condition: idx == 7, child: ui.box(width: Size.fill, height: Size.fill, radius: 10.0, border_width: 0.0,
+            background: ui.rgb(r: 20, g: 184, b: 166), child: ui.text(value: ""))),
+        ui.if(condition: idx == 8, child: ui.box(width: Size.fill, height: Size.fill, radius: 10.0, border_width: 0.0,
+            background: ui.rgb(r: 100, g: 116, b: 139), child: ui.text(value: ""))),
+        ui.if(condition: idx == 9, child: ui.box(width: Size.fill, height: Size.fill, radius: 10.0, border_width: 0.0,
+            background: ui.rgb(r: 23, g: 29, b: 48), child: ui.text(value: ""))),
+        ui.if(condition: idx == 10, child: ui.box(width: Size.fill, height: Size.fill, radius: 10.0, border_width: 0.0,
+            background: ui.rgb(r: 220, g: 228, b: 244), child: ui.text(value: ""))),
+        ui.if(condition: idx == 11, child: ui.box(width: Size.fill, height: Size.fill, radius: 10.0, border_width: 0.0,
+            background: ui.rgb(r: 255, g: 255, b: 255), child: ui.text(value: ""))),
+    ])
+}
+
+pure fn calendar_panel(state: State) -> View {
+    return panel_box(tint: state.tint, title: "CALENDAR · 日期 / 范围", children: [
+            forms.checkbox(tint: state.tint, label: "范围选择", checked: state.cal_range, action: Event.cal_toggle_range),
+            ui.row(width: Size.fill, height: Size.fixed(42.0), gap: 10.0, align: Align.center, justify: Justify.space_between, children: [
+                button.icon_sm(symbol: "‹", description: "上个月", action: Event.cal_prev, tint: state.tint),
+                ui.text(value: cal_month_label(month: state.cal_month), width: Size.fill, height: Size.fixed(24.0), align: Align.center,
+                    style: TextStyle { size: 15.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) }),
+                button.icon_sm(symbol: "›", description: "下个月", action: Event.cal_next, tint: state.tint)
+            ]),
+            cal_grid(state: state),
+            ui.text(value: state.cal_result, width: Size.fill, height: Size.fixed(22.0),
+                style: TextStyle { size: 12.5, color: ui.rgb(r: 184, g: 192, b: 207) })
+    ])
+}
+
+pure fn time_color_panel(state: State) -> View {
+    return panel_box(tint: state.tint, title: "TIME · COLOR", children: [
+            ui.row(width: Size.fill, gap: 14.0, align: Align.center, justify: Justify.center, children: [
+                extras.time_wheel(tint: state.tint, value: "${state.time_h}:${state.time_m}",
+                    up: Event.time_h_up, down: Event.time_h_down),
+                extras.time_wheel(tint: state.tint, value: "${state.time_m}",
+                    up: Event.time_m_up, down: Event.time_m_down)
+            ]),
+            ui.text(value: "时间 ${state.time_h}:${state.time_m}", width: Size.fill, height: Size.fixed(22.0), align: Align.center,
+                style: TextStyle { size: 13.0, color: ui.rgb(r: 184, g: 192, b: 207) }),
+            ui.text(value: "COLOR · 调色板", width: Size.fill, height: Size.fixed(16.0),
+                style: TextStyle { size: 10.5, weight: FontWeight.semibold, color: ui.rgb(r: 146, g: 157, b: 176) }),
+            ui.row(width: Size.fill, gap: 8.0, children: [
+                ui.box(width: Size.fraction(0.14), height: Size.fixed(40.0), border_width: 0.0,
+                    child: extras.swatch(fill: ui.rgb(r: 65, g: 105, b: 219),
+                        selected: state.color_idx == 0, action: pick_color(0))),
+                ui.box(width: Size.fraction(0.14), height: Size.fixed(40.0), border_width: 0.0,
+                    child: extras.swatch(fill: ui.rgb(r: 131, g: 169, b: 255),
+                        selected: state.color_idx == 1, action: pick_color(1))),
+                ui.box(width: Size.fraction(0.14), height: Size.fixed(40.0), border_width: 0.0,
+                    child: extras.swatch(fill: ui.rgb(r: 139, g: 92, b: 246),
+                        selected: state.color_idx == 2, action: pick_color(2))),
+                ui.box(width: Size.fraction(0.14), height: Size.fixed(40.0), border_width: 0.0,
+                    child: extras.swatch(fill: ui.rgb(r: 219, g: 112, b: 147),
+                        selected: state.color_idx == 3, action: pick_color(3))),
+                ui.box(width: Size.fraction(0.14), height: Size.fixed(40.0), border_width: 0.0,
+                    child: extras.swatch(fill: ui.rgb(r: 239, g: 68, b: 68),
+                        selected: state.color_idx == 4, action: pick_color(4))),
+                ui.box(width: Size.fraction(0.14), height: Size.fixed(40.0), border_width: 0.0,
+                    child: extras.swatch(fill: ui.rgb(r: 245, g: 158, b: 11),
+                        selected: state.color_idx == 5, action: pick_color(5))),
+            ]),
+            ui.row(width: Size.fill, gap: 8.0, children: [
+                ui.box(width: Size.fraction(0.14), height: Size.fixed(40.0), border_width: 0.0,
+                    child: extras.swatch(fill: ui.rgb(r: 16, g: 185, b: 129),
+                        selected: state.color_idx == 6, action: pick_color(6))),
+                ui.box(width: Size.fraction(0.14), height: Size.fixed(40.0), border_width: 0.0,
+                    child: extras.swatch(fill: ui.rgb(r: 20, g: 184, b: 166),
+                        selected: state.color_idx == 7, action: pick_color(7))),
+                ui.box(width: Size.fraction(0.14), height: Size.fixed(40.0), border_width: 0.0,
+                    child: extras.swatch(fill: ui.rgb(r: 100, g: 116, b: 139),
+                        selected: state.color_idx == 8, action: pick_color(8))),
+                ui.box(width: Size.fraction(0.14), height: Size.fixed(40.0), border_width: 0.0,
+                    child: extras.swatch(fill: ui.rgb(r: 23, g: 29, b: 48),
+                        selected: state.color_idx == 9, action: pick_color(9))),
+                ui.box(width: Size.fraction(0.14), height: Size.fixed(40.0), border_width: 0.0,
+                    child: extras.swatch(fill: ui.rgb(r: 220, g: 228, b: 244),
+                        selected: state.color_idx == 10, action: pick_color(10))),
+                ui.box(width: Size.fraction(0.14), height: Size.fixed(40.0), border_width: 0.0,
+                    child: extras.swatch(fill: ui.rgb(r: 255, g: 255, b: 255),
+                        selected: state.color_idx == 11, action: pick_color(11))),
+            ]),
+            input.field(tint: state.tint_soft, label: "HEX", value: state.color_hex, placeholder: "#4169DB",
+                show_error: false, changed: Event.edit_hex, submit: Event.send_chat),
+            color_preview(idx: state.color_idx)
+    ])
+}
+
+pure fn advanced_section(state: State) -> View {
+    return adaptive_pair(state: state, left: calendar_panel(state: state), right: time_color_panel(state: state))
+}
+
+pure fn audio_panel(state: State) -> View {
+    return panel_box(tint: state.tint, title: "AUDIO · 音乐", children: [
+        ui.box(width: Size.fill, height: Size.auto, radius: 16.0, border_width: 0.0, padding: ui.insets_all(12.0),
+            backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: state.tint_soft,
+            child: ui.column(width: Size.fill, gap: 10.0, children: [
+                extras.media_art(symbol: "♫", c1: ui.rgb(r: 128, g: 155, b: 218), c2: ui.rgb(r: 38, g: 56, b: 95)),
+                ui.text(value: "选择本地音频试听 · 本地演示", width: Size.fill, height: Size.fixed(18.0),
+                    style: TextStyle { size: 12.0, color: ui.rgb(r: 184, g: 192, b: 207) }),
+                ui.row(width: Size.fill, gap: 10.0, height: Size.fixed(40.0), align: Align.center, children: [
+                    ui.if(condition: state.audio_play, child: button.icon_sm(symbol: "⏸", description: "暂停", action: Event.audio_toggle, tint: state.tint)),
+                    ui.if(condition: state.audio_play == false, child: button.icon_sm(symbol: "▶", description: "播放", action: Event.audio_toggle, tint: state.tint)),
+                    ui.text(value: "播放进度", width: Size.fill, height: Size.fixed(18.0),
+                        style: TextStyle { size: 12.0, color: ui.rgb(r: 146, g: 157, b: 176) }),
+                    ui.text(value: "${state.audio_progress}%", width: Size.fixed(48.0), height: Size.fill, align: Align.end,
+                        style: TextStyle { size: 12.0, weight: FontWeight.semibold, color: ui.rgb(r: 131, g: 169, b: 255) })
+                ]),
+                ui.row(width: Size.fill, height: Size.fixed(40.0), align: Align.center, children: [
+                    forms.slider(tint: state.tint_soft, value: state.audio_progress, steps: 100,
+                        offset: state.audio_x, changed: audio_seek(state.audio_progress))
+                ])
+            ]))
+    ])
+}
+
+pure fn video_panel(state: State) -> View {
+    return panel_box(tint: state.tint, title: "VIDEO · 视频", children: [
+        ui.box(width: Size.fill, height: Size.auto, radius: 16.0, border_width: 0.0, padding: ui.insets_all(12.0),
+            backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: state.tint_soft,
+            child: ui.column(width: Size.fill, gap: 10.0, children: [
+                extras.media_art(symbol: "▶", c1: ui.rgb(r: 34, g: 52, b: 88), c2: ui.rgb(r: 16, g: 30, b: 48)),
+                ui.text(value: "选择本地视频播放 · 本地演示", width: Size.fill, height: Size.fixed(18.0),
+                    style: TextStyle { size: 12.0, color: ui.rgb(r: 184, g: 192, b: 207) }),
+                ui.row(width: Size.fill, gap: 10.0, height: Size.fixed(40.0), align: Align.center, children: [
+                    ui.if(condition: state.video_play, child: button.icon_sm(symbol: "⏸", description: "暂停", action: Event.video_toggle, tint: state.tint)),
+                    ui.if(condition: state.video_play == false, child: button.icon_sm(symbol: "▶", description: "播放", action: Event.video_toggle, tint: state.tint)),
+                    ui.text(value: "播放进度", width: Size.fill, height: Size.fixed(18.0),
+                        style: TextStyle { size: 12.0, color: ui.rgb(r: 146, g: 157, b: 176) }),
+                    ui.text(value: "${state.video_progress}%", width: Size.fixed(48.0), height: Size.fill, align: Align.end,
+                        style: TextStyle { size: 12.0, weight: FontWeight.semibold, color: ui.rgb(r: 131, g: 169, b: 255) }),
+                    button.icon_sm(symbol: "⛶", description: "全屏", action: Event.video_full, tint: state.tint)
+                ]),
+                ui.row(width: Size.fill, height: Size.fixed(40.0), align: Align.center, children: [
+                    forms.slider(tint: state.tint_soft, value: state.video_progress, steps: 100,
+                        offset: state.video_x, changed: video_seek(state.video_progress))
+                ])
+            ]))
+    ])
+}
+
+pure fn media_section(state: State) -> View {
+    return adaptive_pair(state: state, left: audio_panel(state: state), right: video_panel(state: state))
+}
+
+pure fn chat_panel(state: State) -> View {
+    return panel_box(tint: state.tint, title: "CONVERSATION · 聊天", children: [
+        ui.column(width: Size.fill, height: Size.auto, gap: 10.0, padding: ui.insets_all(8.0), children: [
+            ui.row(width: Size.fill, height: Size.auto, justify: Justify.start, children: [
+                extras.bubble(tint: state.tint_soft, message: "你好，欢迎使用 LUMEN。")
+            ]),
+            ui.row(width: Size.fill, height: Size.auto, justify: Justify.end, children: [
+                extras.bubble(tint: state.tint_accent, message: "今天的任务准备好了。")
+            ]),
+            ui.row(width: Size.fill, height: Size.auto, justify: Justify.start, children: [
+                extras.bubble(tint: state.tint_soft, message: "所有模块已就绪。")
+            ]),
+            ui.if(condition: state.chat_count >= 1, child: ui.row(width: Size.fill, height: Size.auto, justify: Justify.end, children: [
+                extras.bubble(tint: state.tint_accent, message: state.chat_extra0)
+            ])),
+            ui.if(condition: state.chat_count >= 2, child: ui.row(width: Size.fill, height: Size.auto, justify: Justify.end, children: [
+                extras.bubble(tint: state.tint_accent, message: state.chat_extra1)
+            ]))
+        ]),
+        ui.row(width: Size.fill, gap: 8.0, align: Align.end, children: [
+            ui.textarea(value: state.chat_input, event: Event.edit_chat, submit: Event.send_chat, submit_on_enter: true,
+                placeholder: "输入消息…", max_len: 200, width: Size.fill, height: Size.fixed(72.0),
+                padding: ui.insets_all(12.0), background: ui.rgb(r: 28, g: 33, b: 45),
+                border_width: 1.0, border: ui.rgb(r: 60, g: 68, b: 86), radius: 16.0,
+                hover_border: ui.rgb(r: 90, g: 100, b: 124), focus_border: ui.rgb(r: 131, g: 169, b: 255),
+                caret_color: ui.rgb(r: 131, g: 169, b: 255), placeholder_color: ui.rgb(r: 146, g: 157, b: 176),
+                style: TextStyle { size: 14.0, color: ui.rgb(r: 255, g: 255, b: 255) }),
+            button.primary(label: "发送", action: Event.send_chat, tint: state.tint_accent)
+        ]),
+        ui.text(value: "Enter 发送 · 本地演示", width: Size.fill, height: Size.fixed(16.0),
+            style: TextStyle { size: 11.0, color: ui.rgb(r: 146, g: 157, b: 176) })
+    ])
+}
+
+pure fn more_panel(state: State) -> View {
+    return panel_box(tint: state.tint, title: "FEEDBACK · 更多状态", children: [
+        button.glass(label: "加载更多", action: Event.load_more, tint: state.tint),
+        ui.if(condition: state.more_count >= 1, child: ui.box(width: Size.fill, height: Size.fixed(44.0), radius: 14.0, border_width: 0.0,
+            backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: state.tint_soft,
+            child: ui.row(width: Size.fill, height: Size.fill, align: Align.center, padding: ui.insets_lr(14.0, 14.0), children: [
+                ui.text(value: "模块 #1 已就绪", width: Size.fill, height: Size.fixed(20.0),
+                    style: TextStyle { size: 13.0, color: ui.rgb(r: 184, g: 192, b: 207) })
+            ]))),
+        ui.if(condition: state.more_count >= 2, child: ui.box(width: Size.fill, height: Size.fixed(44.0), radius: 14.0, border_width: 0.0,
+            backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: state.tint_soft,
+            child: ui.row(width: Size.fill, height: Size.fill, align: Align.center, padding: ui.insets_lr(14.0, 14.0), children: [
+                ui.text(value: "模块 #2 已就绪", width: Size.fill, height: Size.fixed(20.0),
+                    style: TextStyle { size: 13.0, color: ui.rgb(r: 184, g: 192, b: 207) })
+            ]))),
+        button.glass(label: "打开确认框", action: Event.open_modal, tint: state.tint),
+        button.glass(label: "打开操作菜单", action: Event.open_actions, tint: state.tint)
+    ])
+}
+
+pure fn chat_section(state: State) -> View {
+    return adaptive_pair(state: state, left: chat_panel(state: state), right: more_panel(state: state))
+}
+
+pure fn section_view(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 0.0, children: [
+        ui.if(condition: state.section == 0, child: tokens_section(state: state)),
+        ui.if(condition: state.section == 1, child: navigation_section(state: state)),
+        ui.if(condition: state.section == 2, child: buttons_section(state: state)),
+        ui.if(condition: state.section == 3, child: forms_section(state: state)),
+        ui.if(condition: state.section == 4, child: chips_section(state: state)),
+        ui.if(condition: state.section == 5, child: cards_section(state: state)),
+        ui.if(condition: state.section == 6, child: status_section(state: state)),
+        ui.if(condition: state.section == 7, child: feedback_section(state: state)),
+        ui.if(condition: state.section == 8, child: table_section(state: state)),
+        ui.if(condition: state.section == 9, child: misc_section(state: state)),
+        ui.if(condition: state.section == 10, child: advanced_section(state: state)),
+        ui.if(condition: state.section == 11, child: media_section(state: state)),
+        ui.if(condition: state.section == 12, child: chat_section(state: state))
+    ])
+}
+
+pure fn toast_overlay(state: State) -> View {
+    if state.compact {
+        return ui.column(width: Size.fill, height: Size.fill, align: Align.center, justify: Justify.start,
+            padding: ui.insets_all(10.0), children: [
+                ui.if(condition: state.toast_visible, child: ui.stack(width: Size.fill, height: Size.fixed(60.0), children: [
+                    ui.box(width: Size.fill, height: Size.fill, border_width: 0.0,
+                        opacity: state.toast_opacity, translate_y: state.toast_y, transition_ms: 200,
+                        transition_easing: "out",
+                        child: feedback.toast(tint: state.tint_hi, title: state.toast_title, detail: state.toast_detail))
+                ]))
+            ])
+    }
+    return ui.column(width: Size.fill, height: Size.fill, align: Align.center, justify: Justify.start,
+        padding: ui.insets_all(14.0), children: [
+            ui.if(condition: state.toast_visible, child: ui.stack(width: Size.fixed(320.0), height: Size.fixed(60.0), children: [
+                ui.box(width: Size.fill, height: Size.fill, border_width: 0.0,
+                    opacity: state.toast_opacity, translate_y: state.toast_y, transition_ms: 200,
+                    transition_easing: "out",
+                    child: feedback.toast(tint: state.tint_hi, title: state.toast_title, detail: state.toast_detail))
+            ]))
+        ])
+}
+
+pure fn fab_overlay(state: State) -> View {
+    return ui.column(width: Size.fill, height: Size.fill, align: Align.end, justify: Justify.end,
+        padding: ui.insets_all(24.0), children: [
+            button.fab(symbol: "＋", description: "打开跃迁指令", action: Event.open_sheet, tint: state.tint_accent)
+        ])
+}
+
+pure fn drawer(state: State) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        ui.box(width: Size.fill, height: Size.fill, border_width: 0.0,
+            background: ui.rgb(r: 5, g: 8, b: 18), opacity: 102, child: ui.text(value: "")),
+        ui.button(text: "", semantic_label: "关闭导航", event: Event.close_menu, width: Size.fill,
+            height: Size.fill, bare: true, border_width: 0.0),
+        ui.row(width: Size.fill, height: Size.fill, align: Align.start, children: [
+            ui.box(width: Size.fixed(260.0), height: Size.fill, radius: 24.0, border_width: 0.0,
+                padding: ui.insets_all(10.0),
+                backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: state.tint,
+                child: sidebar(state: state))
+        ])
+    ])
+}
+
+pure fn shell_outer_pad(state: State) -> f64 {
+    if state.compact { return 6.0 }
+    return 12.0
+}
+
+pure fn shell_side_pad(state: State) -> f64 {
+    if state.compact { return 0.0 }
+    return 12.0
+}
+
+pure fn shell_gap(state: State) -> f64 {
+    if state.compact { return 8.0 }
+    return 12.0
+}
+
+pure fn shell(state: State) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        ui.row(width: Size.fill, height: Size.fill, gap: 0.0, padding: ui.insets_all(shell_outer_pad(state: state)), children: [
+            ui.if(condition: state.compact == false && state.medium == false, child: ui.box(width: Size.fixed(228.0), height: Size.fill, radius: 22.0, border_width: 0.0,
+                backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: state.tint,
+                child: sidebar(state: state))),
+            ui.column(width: Size.fill, height: Size.fill, gap: shell_gap(state: state), padding: ui.insets_lr(shell_side_pad(state: state), 0.0), children: [
+                topbar(state: state),
+                content(state: state)
+            ])
+        ]),
+        ui.if(condition: (state.compact || state.medium) && state.menu_open, child: drawer(state: state)),
+        ui.if(condition: state.modal_open == false && state.sheet_open == false && state.actions_open == false,
+            child: fab_overlay(state: state))
+    ])
+}
+
+pure fn background_layer(state: State, source: string) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        ui.image(source: source, width: Size.fill, height: Size.fill, fit: "cover",
+            scale: state.bg_scale, transform_origin: "center",
+            transition_ms: 5000, transition_easing: "in_out"),
+        ui.box(width: Size.fill, height: Size.fill, border_width: 0.0,
+            background: ui.rgb(r: 6, g: 8, b: 14), opacity: 80, child: ui.text(value: ""))
+    ])
+}
+
+pure fn background(state: State) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        ui.if(condition: state.bg_preset == 1, child: background_layer(state: state, source: "bg_download")),
+        ui.if(condition: state.bg_preset == 2, child: background_layer(state: state, source: "bg_images")),
+        ui.if(condition: state.bg_preset == 3, child: ui.stack(width: Size.fill, height: Size.fill, children: [
+            ui.image(source: state.bg_video_frame, width: Size.fill, height: Size.fill, fit: "cover"),
+            ui.box(width: Size.fill, height: Size.fill, border_width: 0.0,
+                background: ui.rgb(r: 6, g: 8, b: 14), opacity: 80, child: ui.text(value: ""))
+        ])),
+        ui.if(condition: state.bg_preset == 0, child: ui.stack(width: Size.fill, height: Size.fill, children: [
+            ui.if(condition: state.bg_has && state.bg_is_video == false, child: ui.stack(width: Size.fill, height: Size.fill, children: [
+                ui.image(source: image.file(state.bg_path), width: Size.fill, height: Size.fill, fit: "cover",
+                    scale: state.bg_scale, transform_origin: "center",
+                    transition_ms: 5000, transition_easing: "in_out"),
+                ui.box(width: Size.fill, height: Size.fill, border_width: 0.0,
+                    background: ui.rgb(r: 6, g: 8, b: 14), opacity: 80, child: ui.text(value: ""))
+            ])),
+            ui.if(condition: state.bg_has && state.bg_is_video, child: ui.stack(width: Size.fill, height: Size.fill, children: [
+                ui.image(source: image.file(state.bg_path), width: Size.fill, height: Size.fill, fit: "cover"),
+                ui.box(width: Size.fill, height: Size.fill, border_width: 0.0,
+                    background: ui.rgb(r: 6, g: 8, b: 14), opacity: 80, child: ui.text(value: ""))
+            ])),
+            ui.if(condition: state.bg_has == false, child: surface.blobs())
+        ]))
+    ])
+}
+
+pure fn settings_body(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 14.0, children: [
+                ui.row(width: Size.fill, height: Size.fixed(28.0), align: Align.center, justify: Justify.space_between, children: [
+                    ui.text(value: "设置", width: Size.auto, height: Size.fixed(26.0),
+                        style: TextStyle { size: 20.0, weight: FontWeight.bold, color: ui.rgb(r: 255, g: 255, b: 255) }),
+                    ui.text(value: "外观", width: Size.auto, height: Size.fixed(18.0),
+                        style: TextStyle { size: 10.5, weight: FontWeight.semibold, color: ui.rgb(r: 146, g: 157, b: 176) })
+                ]),
+                surface.divider(),
+                ui.text(value: "背景图片", width: Size.fill, height: Size.fixed(18.0),
+                    style: TextStyle { size: 11.0, weight: FontWeight.semibold, color: ui.rgb(r: 146, g: 157, b: 176) }),
+                ui.text(value: "选择本地图片替换默认液态光斑背景，图片会按比例铺满整个窗口。", width: Size.fill, height: Size.auto,
+                    style: TextStyle { size: 13.0, color: ui.rgb(r: 184, g: 192, b: 207) }),
+                ui.box(width: Size.fill, height: Size.fixed(42.0), radius: 12.0, border_width: 0.0,
+                    padding: ui.insets_lr(14.0, 14.0),
+                    backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: state.tint_soft,
+                    child: ui.row(width: Size.fill, height: Size.fill, align: Align.center, children: [
+                    ui.if(condition: state.bg_has || state.bg_preset != 0, child: ui.text(value: state.bg_label, width: Size.fill, height: Size.fixed(20.0),
+                        style: TextStyle { size: 13.0, color: ui.rgb(r: 255, g: 255, b: 255) })),
+                    ui.if(condition: state.bg_has == false && state.bg_preset == 0, child: ui.text(value: "当前：默认液态光斑背景", width: Size.fill, height: Size.fixed(20.0),
+                        style: TextStyle { size: 13.0, color: ui.rgb(r: 146, g: 157, b: 176) }))
+                ])),
+                ui.if(condition: state.bg_picking == 1, child: ui.text(value: "正在打开文件选择器…", width: Size.fill, height: Size.fixed(16.0),
+                    style: TextStyle { size: 11.0, color: ui.rgb(r: 131, g: 169, b: 255) })),
+                ui.row(width: Size.fill, gap: 10.0, height: Size.auto, wrap: true, children: [
+                    button.glass(label: "预设 · 深空", action: preset_bg(1), tint: state.tint_accent),
+                    button.glass(label: "预设 · 星云", action: preset_bg(2), tint: state.tint),
+                    button.glass(label: "预设 · 视频", action: preset_bg(3), tint: state.tint_accent)
+                ]),
+                ui.row(width: Size.fill, gap: 10.0, height: Size.auto, wrap: true, children: [
+                    button.primary(label: "选择背景图片", action: Event.pick_bg, tint: state.tint_accent),
+                    button.glass(label: "恢复默认背景", action: Event.reset_bg, tint: state.tint)
+                ]),
+                ui.row(width: Size.fill, height: Size.fixed(40.0), align: Align.center, justify: Justify.end, children: [
+                    button.sm(label: "完成", action: Event.close_settings, tint: state.tint)
+                ])
+    ])
+}
+
+pure fn settings_overlay(state: State) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        ui.if(condition: state.settings_open, child: ui.box(width: Size.fill, height: Size.fill, border_width: 0.0,
+            background: ui.rgb(r: 5, g: 8, b: 18), opacity: 150, child: ui.text(value: ""))),
+        ui.if(condition: state.settings_open, child: ui.button(text: "", semantic_label: "关闭设置", event: Event.close_settings,
+            width: Size.fill, height: Size.fill, border_width: 0.0, bare: true)),
+        ui.if(condition: state.settings_open && state.compact, child: ui.column(width: Size.fill, height: Size.fill, align: Align.center, justify: Justify.center,
+            padding: ui.insets_lr(14.0, 14.0), children: [
+            ui.box(width: Size.fill, radius: 28.0, border_width: 0.0, padding: ui.insets_all(18.0),
+                backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: state.tint_hi,
+                child: settings_body(state: state))
+        ])),
+        ui.if(condition: state.settings_open && state.compact == false, child: ui.column(width: Size.fill, height: Size.fill, align: Align.center, justify: Justify.center, children: [
+            ui.box(width: Size.fixed(480.0), radius: 32.0, border_width: 0.0, padding: ui.insets_all(28.0),
+                backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: state.tint_hi,
+                child: settings_body(state: state))
+        ]))
+    ])
+}
+pure fn view(state: State) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        surface.canvas(content: shell(state: state), backdrop: background(state: state)),
+        feedback.modal(tint: state.tint_hi, open: state.modal_open,
+            backdrop: state.modal_backdrop, opacity: state.modal_opacity, offset_y: state.modal_offset,
+            title: "确认跃迁序列？",
+            detail: "引擎将预热 4.2 秒并进入量子叠加态。请确认导航坐标已锁定，跃迁走廊无障碍物。",
+            accept_label: "确认跃迁", accept: Event.accept_modal, cancel: Event.close_modal, close: Event.close_modal,
+            compact: state.compact),
+        feedback.sheet(tint: state.tint, open: state.sheet_open, backdrop: state.sheet_backdrop,
+            slide_y: state.sheet_slide, drag_y: state.sheet_drag,
+            title: "跃迁指令", subtitle: "SEQ-0x7A · 向下拖动关闭",
+            close: Event.close_sheet, drag: sheet_drag(state.sheet_drag), drag_end: Event.sheet_drag_end, children: [
+                feedback.action_item(tint: state.tint, icon: "↯", title: "立即跃迁", detail: "全功率 · 需舰长授权", action: action_pick(0)),
+                feedback.action_item(tint: state.tint, icon: "⊙", title: "预约窗口", detail: "15 日 · 04:00–06:00 UTC", action: action_pick(1)),
+                feedback.action_item(tint: state.tint, icon: "◈", title: "走廊扫描", detail: "碎片带障碍物检测", action: action_pick(2)),
+                feedback.action_item(tint: state.tint, icon: "✕", title: "终止序列", detail: "回滚至待机状态", action: action_pick(3))
+            ]),
+        feedback.action_sheet(tint: state.tint, open: state.actions_open, compact: state.compact,
+            backdrop: state.actions_backdrop, opacity: state.actions_opacity,
+            offset_y: state.actions_offset, close: Event.close_actions,
+            entries: [
+                feedback.action_item(tint: state.tint, icon: "⊙", title: "预约跃迁窗口", detail: "15 日 · 04:00–06:00", action: action_pick(0)),
+                feedback.action_item(tint: state.tint, icon: "▣", title: "复制配置", detail: "", action: action_pick(1)),
+                feedback.action_item(tint: state.tint, icon: "◈", title: "导出日志", detail: "最近 24 小时", action: action_pick(2)),
+                feedback.action_item(tint: state.tint, icon: "✕", title: "终止序列", detail: "", action: action_pick(3))
+            ]),
+        toast_overlay(state: state),
+        settings_overlay(state: state)
+    ])
+}
+
+fn bg_worker(buf: i64) -> i64 {
+    loop {
+        if ui.state_get_into(out: buf, cap: sizeof(State)) > 0 {
+            if mem.read_i64_fast(buf + offsetof(State, bg_pick_req), 8) > 0 {
+                let cap = 4096
+                let out = mem.alloc(size: cap, flags: 3)
+                var path = ""
+                var name = ""
+                if out != 0 {
+                    let n = ui.pick_file_into(out: out, cap: cap)
+                    if n > 0 {
+                        // State strings are immutable views (addr+len), so the
+                        // path buffer must stay alive after state_set; freeing
+                        // it here left bg_path dangling and crashed on render.
+                        path = text.from_address(addr: out, len: n)
+                        name = fs.path_base(path: path)
+                    } else {
+                        mem.free(addr: out, size: cap)
+                    }
+                }
+                ui.state_set(value: BackgroundResult { bg_pick_req: 0, bg_picking: 0,
+                    bg_pending: path, bg_pending_name: name }, event: Event.bg_picked)
+            }
+        }
+        time.sleep(ms: 100)
+    }
+    return 0
+}
+
+fn frame_worker(buf: i64) -> i64 {
+    loop {
+        if ui.state_get_into(out: buf, cap: sizeof(State)) > 0 {
+            let section = mem.read_i64_fast(buf + offsetof(State, section), 8)
+            if section == 6 {
+                let spin = mem.read_i64_fast(buf + offsetof(State, spin), 8)
+                let x = mem.read_i64_fast(buf + offsetof(State, shimmer_x), 8)
+                var ns = spin + 6
+                if ns >= 360 { ns = ns - 360 }
+                var nx = x + 2
+                if nx > 230 { nx = 0 }
+                ui.state_set(value: FramePulse { spin: ns, shimmer_x: nx }, event: Event.frame_tick)
+                time.sleep(ms: 16)
+            } else {
+                time.sleep(ms: 140)
+            }
+        } else {
+            time.sleep(ms: 140)
+        }
+    }
+    return 0
+}
+
+fn video_bg_worker(buf: i64) -> i64 {
+    var path = "bg_video.mp4"
+    match sys.argv(0) {
+        ok(exe) => { path = bg_video.sibling_path(executable: exe) }
+        err(code) => { path = "bg_video.mp4" }
+    }
+    let info = mem.alloc(size: video.info_bytes(), flags: 3)
+    let req = mem.alloc(size: 32, flags: 3)
+    if info == 0 || req == 0 { return 1 }
+    var dec = 0
+    var handle = 0
+    var pixels = 0
+    var raw = 0
+    var img_w = 0
+    var img_h = 0
+    var clock_base = 0
+    loop {
+        let active = ui.state_get_into(out: buf, cap: sizeof(State)) > 0 &&
+            mem.read_i64_fast(addr: buf + offsetof(State, bg_preset), len: 8) == 3
+        if active == false {
+            if dec != 0 {
+                video.close(decoder: dec)
+                dec = 0
+            }
+            if handle != 0 {
+                image.dispose(handle)
+                handle = 0
+                ui.state_set(value: BackgroundVideo { bg_video_frame: 0 }, event: Event.video_frame)
+            }
+            if pixels != 0 { mem.free(addr: pixels, size: img_w * img_h * 4) pixels = 0 }
+            if raw != 0 { mem.free(addr: raw, size: img_w * img_h * 4 + 8) raw = 0 }
+            time.sleep(ms: 80)
+        } else {
+            if dec == 0 {
+                dec = video.open(path: path, info: info)
+                if dec == 0 {
+                    time.sleep(ms: 200)
+                    continue
+                }
+                img_w = video.info_width(info)
+                img_h = video.info_height(info)
+                let duration = video.info_duration(info)
+                if img_w <= 0 || img_h <= 0 || img_w > 1920 || img_h > 1080 || duration <= 0 {
+                    video.close(decoder: dec)
+                    dec = 0
+                    time.sleep(ms: 200)
+                    continue
+                }
+                let bytes = img_w * img_h * 4
+                pixels = mem.alloc(size: bytes, flags: 3)
+                raw = mem.alloc(size: bytes + 8, flags: 3)
+                if pixels == 0 || raw == 0 {
+                    video.close(decoder: dec)
+                    dec = 0
+                    time.sleep(ms: 200)
+                    continue
+                }
+                handle = image.make_handle(target_width: img_w, target_height: img_h, pixels: pixels, pixel_bytes: bytes)
+                if handle == 0 {
+                    video.close(decoder: dec)
+                    dec = 0
+                    time.sleep(ms: 200)
+                    continue
+                }
+                mem.write_i64_fast(addr: req, len: 8, value: raw)
+                mem.write_i64_fast(addr: req + 8, len: 8, value: bytes)
+                clock_base = time.now_us()
+                ui.state_set(value: BackgroundVideo { bg_video_frame: handle }, event: Event.video_frame)
+            }
+            let rc = video.read_video(decoder: dec, req: req)
+            if rc > 0 {
+                let got = mem.read_i64_fast(addr: req + 16, len: 8)
+                let pts = mem.read_i64_fast(addr: req + 24, len: 8) / 10
+                if got == img_w * img_h * 4 {
+                    let target = clock_base + pts
+                    let now = time.now_us()
+                    if target > now {
+                        let wait_us = target - now
+                        if wait_us > 0 && wait_us < 200000 { time.sleep(ms: wait_us / 1000) }
+                    }
+                    bg_video.convert_frame(src: raw, width: img_w, height: img_h, dst: image.pixel_data(handle))
+                    image.touch(handle)
+                    ui.state_set(value: BackgroundVideo { bg_video_frame: handle }, event: Event.video_frame)
+                }
+            } else {
+                if rc == 0 {
+                    video.seek(decoder: dec, time_100ns: 0)
+                    clock_base = time.now_us()
+                } else {
+                    video.close(decoder: dec)
+                    dec = 0
+                    time.sleep(ms: 100)
+                }
+            }
+        }
+    }
+    return 0
+}
+
+fn main() -> i64 {
+    let video_asset = bg_video.decode_asset(u64(5528303189770499686))
+    let buf2 = mem.alloc(size: sizeof(State), flags: 3)
+    if buf2 == 0 { return 1 }
+    let bgjob = spawn(bg_worker(buf: buf2))
+    let frame_buf = mem.alloc(size: sizeof(State), flags: 3)
+    if frame_buf == 0 {
+        cancel(bgjob)
+        mem.free(addr: buf2, size: sizeof(State))
+        return 1
+    }
+    let framejob = spawn(frame_worker(buf: frame_buf))
+    let vidbuf = mem.alloc(size: sizeof(State), flags: 3)
+    if vidbuf == 0 { cancel(framejob) cancel(bgjob) mem.free(addr: frame_buf, size: sizeof(State)) mem.free(addr: buf2, size: sizeof(State)) return 1 }
+    let vidjob = spawn(video_bg_worker(buf: vidbuf))
+    ui.app(title: "LUMEN UI — Liquid Glass", width: 1060, height: 780,
+        compact_width: 640, wide_width: 1024,
+        on_compact: Event.narrow, on_medium: Event.tablet, on_wide: Event.wide,
+        initial_state: State {
+            section: 0, tint: tokens.TINT_WHITE_10, tint_accent: tokens.TINT_ACCENT_40,
+            tint_hi: tokens.TINT_WHITE_16, tint_soft: tokens.TINT_WHITE_6,
+            tab: 0, tab_x: 0, segment: 0, segment_x: 0, filter: 0, chips_mask: 3, date_index: 1,
+            switch_a: true, switch_b: false, switch_a_x: 21, switch_b_x: 0,
+            check_a: true, check_b: false, radio: 0, step: 6,
+            name: "", name_error: "", name_has_error: false,
+            freq: "1420.405 MHz", note: "跃迁走廊备注：远离碎片带…", search: "", orbit_mode: 0,
+            slider: 60, slider_x: 134, ring_percent: 75, page: 1, accordion: 0,
+            toast_visible: false, toast_title: "", toast_detail: "", toast_opacity: 0, toast_y: -24,
+            modal_open: false, modal_opacity: 0, modal_offset: 24, modal_backdrop: 0,
+            sheet_open: false, sheet_slide: 600, sheet_drag: 0, sheet_backdrop: 0,
+            actions_open: false, actions_opacity: 0, actions_backdrop: 0, actions_offset: 600,
+            spin: 0, shimmer_x: 0,
+            cal_month: 1, cal_range: false, cal_a: 0, cal_b: 0, cal_result: "请选择日期",
+            time_h: 9, time_m: 30, color_idx: 0, color_hex: "#4169DB",
+            audio_play: false, audio_progress: 0, audio_x: 0,
+            video_play: false, video_progress: 0, video_x: 0, video_full: false,
+            chat_input: "", chat_extra0: "", chat_extra1: "", chat_count: 0, more_count: 0,
+            settings_open: false, bg_has: false, bg_path: "", bg_label: "",
+            bg_pick_req: 0, bg_picking: 0, bg_pending: "", bg_pending_name: "",
+            bg_active: 0, bg_scale: 100, bg_preset: 0, bg_is_video: false, bg_video_frame: video_asset,
+            compact: false, medium: false, menu_open: false, ticking: 0
+        },
+        update: update, view: view)
+    cancel(vidjob)
+    cancel(framejob)
+    cancel(bgjob)
+    mem.free(addr: vidbuf, size: sizeof(State))
+    mem.free(addr: frame_buf, size: sizeof(State))
+    mem.free(addr: buf2, size: sizeof(State))
+    return 0
+}

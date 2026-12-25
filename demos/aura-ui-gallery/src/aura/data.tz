@@ -1,0 +1,212 @@
+// AURA data display: stat cards, hero card, icon cards, avatars and tappable
+// list rows. Gradients in ui2.html are rendered with the flat accent token
+// because TZ UI Color has no linear-gradient paint.
+import std.ui
+import std.text
+import aura.tokens as tokens
+import aura.status as status
+
+pure fn surface_box(children: List<View>, height: f64) -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(height), radius: tokens.R_L, border_width: 1.0,
+        background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+        border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+        padding: ui.insets_all(22.0), adaptive_padding: true,
+        shadow_color: ui.rgb(r: 15, g: 30, b: 60), shadow_opacity: 0.06, shadow_blur: 8.0, shadow_offset_y: 2.0,
+        child: ui.column(width: Size.fill, gap: 10.0, adaptive_gap: true, children: children))
+}
+
+pub pure fn icon_box(symbol: string, tone: i64) -> View {
+    return ui.stack(width: Size.fixed(44.0), height: Size.fixed(44.0), children: [
+        ui.if(condition: tone <= 0 || tone > 3, child: ui.box(width: Size.fill, height: Size.fill, radius: 13.0, border_width: 0.0,
+            background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)),
+            child: ui.stack(width: Size.fill, height: Size.fill, align: Align.center, children: [
+                ui.text(value: symbol, width: Size.fill, height: Size.fill, align: Align.center,
+                    style: TextStyle { size: 18.0, weight: FontWeight.semibold,
+                    color: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 149, g: 190, b: 255)) })
+            ]))),
+        ui.if(condition: tone == 1, child: ui.box(width: Size.fill, height: Size.fill, radius: 13.0, border_width: 0.0,
+            background: ui.rgb(r: 232, g: 248, b: 242, dark: ui.rgb(r: 22, g: 48, b: 55)),
+            child: ui.stack(width: Size.fill, height: Size.fill, align: Align.center, children: [
+                ui.text(value: symbol, width: Size.fill, height: Size.fill, align: Align.center,
+                    style: TextStyle { size: 18.0, weight: FontWeight.semibold,
+                    color: ui.rgb(r: 6, g: 125, b: 88, dark: ui.rgb(r: 110, g: 231, b: 183)) })
+            ]))),
+        ui.if(condition: tone == 2, child: ui.box(width: Size.fill, height: Size.fill, radius: 13.0, border_width: 0.0,
+            background: ui.rgb(r: 254, g: 246, b: 226, dark: ui.rgb(r: 45, g: 45, b: 42)),
+            child: ui.stack(width: Size.fill, height: Size.fill, align: Align.center, children: [
+                ui.text(value: symbol, width: Size.fill, height: Size.fill, align: Align.center,
+                    style: TextStyle { size: 18.0, weight: FontWeight.semibold,
+                    color: ui.rgb(r: 161, g: 98, b: 7, dark: ui.rgb(r: 253, g: 224, b: 138)) })
+            ]))),
+        ui.if(condition: tone == 3, child: ui.box(width: Size.fill, height: Size.fill, radius: 13.0, border_width: 0.0,
+            background: ui.rgb(r: 254, g: 236, b: 236, dark: ui.rgb(r: 45, g: 36, b: 50)),
+            child: ui.stack(width: Size.fill, height: Size.fill, align: Align.center, children: [
+                ui.text(value: symbol, width: Size.fill, height: Size.fill, align: Align.center,
+                    style: TextStyle { size: 18.0, weight: FontWeight.semibold,
+                    color: ui.rgb(r: 185, g: 28, b: 28, dark: ui.rgb(r: 254, g: 178, b: 178)) })
+            ])))
+    ])
+}
+
+pub pure fn hero_card(tag: string, value: string, unit: string, detail: string, height: f64) -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(height), radius: tokens.R_L, border_width: 0.0,
+        overflow: "hidden",
+        background: ui.rgb(r: 30, g: 58, b: 138), gradient_color: ui.rgb(r: 139, g: 92, b: 246), gradient_angle: 150.0,
+        shadow_color: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 59, g: 130, b: 246)),
+        shadow_opacity: 0.40, shadow_blur: 26.0, shadow_offset_y: 12.0,
+        child: ui.stack(width: Size.fill, height: Size.fill, children: [
+            ui.box(width: Size.fixed(220.0), height: Size.fixed(120.0), radius: 60.0, border_width: 0.0,
+                background: ui.rgba(r: 255, g: 255, b: 255, a: 46), translate_x: 120, translate_y: -70,
+                child: ui.text(value: "")),
+            ui.column(width: Size.fill, height: Size.fill, justify: Justify.center, gap: 4.0,
+                padding: ui.insets_lr(22.0, 22.0), children: [
+                ui.text(value: tag, width: Size.fill, height: Size.fixed(15.0),
+                    style: TextStyle { size: 11.0, weight: FontWeight.semibold,
+                        color: ui.rgba(r: 255, g: 255, b: 255, a: 190) }),
+                ui.row(width: Size.fill, height: Size.fixed(40.0), gap: 6.0, align: Align.center, children: [
+                    ui.text(value: value, width: Size.auto, height: Size.fixed(38.0), align: Align.center,
+                        style: TextStyle { size: 32.0, weight: FontWeight.bold, color: ui.rgb(r: 255, g: 255, b: 255) }),
+                    ui.text(value: unit, width: Size.auto, height: Size.fixed(24.0), align: Align.center,
+                        style: TextStyle { size: 14.0, weight: FontWeight.medium,
+                            color: ui.rgba(r: 255, g: 255, b: 255, a: 180) })
+                ]),
+                ui.text(value: detail, width: Size.fill, height: Size.fixed(18.0),
+                    style: TextStyle { size: 11.0, color: ui.rgba(r: 255, g: 255, b: 255, a: 205) })
+            ])
+        ]))
+}
+
+pub pure fn stat_card(label: string, value: string, unit: string, delta: string, height: f64) -> View {
+    return surface_box(height: height, children: [
+        ui.column(width: Size.fill, gap: 4.0, children: [
+            ui.row(width: Size.fill, height: Size.fixed(36.0), gap: 4.0, align: Align.end, children: [
+                ui.text(value: value, width: Size.auto, height: Size.fixed(34.0), align: Align.center,
+                    style: TextStyle { size: 28.0, weight: FontWeight.bold,
+                        color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) }),
+                ui.text(value: unit, width: Size.auto, height: Size.fixed(24.0), align: Align.center,
+                    style: TextStyle { size: 14.0, weight: FontWeight.medium,
+                        color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+            ]),
+            ui.text(value: label, width: Size.fill, height: Size.fixed(14.0),
+                style: TextStyle { size: 10.0, weight: FontWeight.semibold,
+                    color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+        ]),
+        ui.text(value: delta, width: Size.fill, height: Size.fixed(16.0),
+            style: TextStyle { size: 11.5, color: ui.rgb(r: 16, g: 185, b: 129, dark: ui.rgb(r: 52, g: 211, b: 153)) })
+    ])
+}
+
+pub pure fn info_card(icon: string, title: string, detail: string, tone: i64, height: f64) -> View {
+    return surface_box(height: height, children: [
+        ui.column(width: Size.fill, gap: 0.0, children: [
+            ui.row(width: Size.fill, height: Size.fixed(44.0), align: Align.center, children: [
+                icon_box(symbol: icon, tone: tone)
+            ]),
+            ui.text(value: "", width: Size.fill, height: Size.fixed(10.0)),
+            ui.text(value: title, width: Size.fill, height: Size.fixed(21.0),
+                style: TextStyle { size: 15.0, weight: FontWeight.semibold,
+                    color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) }),
+            ui.text(value: "", width: Size.fill, height: Size.fixed(5.0)),
+            ui.text(value: detail, width: Size.fill, height: Size.auto,
+                style: TextStyle { size: 13.0,
+                    color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) })
+        ])
+    ])
+}
+
+pub pure fn avatar(initials: string, tone: i64) -> View {
+    return ui.stack(width: Size.fixed(34.0), height: Size.fixed(34.0), children: [
+        ui.if(condition: tone <= 0 || tone > 3, child: avatar_bg(initials: initials,
+            bg: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 59, g: 130, b: 246)))),
+        ui.if(condition: tone == 1, child: avatar_bg(initials: initials,
+            bg: ui.rgb(r: 16, g: 185, b: 129, dark: ui.rgb(r: 16, g: 185, b: 129)))),
+        ui.if(condition: tone == 2, child: avatar_bg(initials: initials,
+            bg: ui.rgb(r: 245, g: 158, b: 11, dark: ui.rgb(r: 245, g: 158, b: 11)))),
+        ui.if(condition: tone == 3, child: avatar_bg(initials: initials,
+            bg: ui.rgb(r: 139, g: 92, b: 246, dark: ui.rgb(r: 124, g: 92, b: 246))))
+    ])
+}
+
+pub pure fn avatar_bg(initials: string, bg: Color) -> View {
+    return ui.box(width: Size.fill, height: Size.fill, radius: 17.0, border_width: 0.0, background: bg,
+        child: ui.stack(width: Size.fill, height: Size.fill, align: Align.center, children: [
+            ui.text(value: initials, style: TextStyle { size: 11.0, weight: FontWeight.semibold,
+                color: ui.rgb(r: 255, g: 255, b: 255) })
+        ]))
+}
+
+pub pure fn avatar_more(label: string) -> View {
+    return ui.box(width: Size.fixed(34.0), height: Size.fixed(34.0), radius: 17.0, border_width: 1.0,
+        background: ui.rgb(r: 250, g: 251, b: 253, dark: ui.rgb(r: 13, g: 20, b: 32)),
+        border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+        child: ui.stack(width: Size.fill, height: Size.fill, align: Align.center, children: [
+            ui.text(value: label, style: TextStyle { size: 11.0, weight: FontWeight.semibold,
+                color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) })
+        ]))
+}
+
+
+pure fn avatar_layer(content: View, offset: i64) -> View {
+    return ui.box(width: Size.fixed(34.0), height: Size.fixed(34.0), radius: 17.0, border_width: 2.5,
+        border: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+        background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+        translate_x: offset, child: content)
+}
+
+// Three overlapping avatars + overflow pill, matching ui2.html ".stack".
+pub pure fn avatar_stack(first: View, second: View, third: View, more: View) -> View {
+    return ui.stack(width: Size.fixed(106.0), height: Size.fixed(34.0), children: [
+        avatar_layer(content: first, offset: 0),
+        avatar_layer(content: second, offset: 24),
+        avatar_layer(content: third, offset: 48),
+        avatar_layer(content: more, offset: 72)
+    ])
+}
+
+pub pure fn avatar_row(entries: List<View>) -> View {
+    return ui.row(width: Size.auto, height: Size.fixed(34.0), gap: 4.0, align: Align.center, children: entries)
+}
+
+pure fn row_surface(children: List<View>, action: Event, label: string) -> View {
+    return ui.stack(width: Size.fill, height: Size.fixed(68.0), children: [
+        ui.button(text: "", semantic_label: label, event: action, width: Size.fill, height: Size.fill,
+            border_width: 0.0, radius: 14.0,
+            styles: Styles {
+                base: Deco { background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)), radius: 14.0 },
+                hover: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)) },
+                pressed: Deco { background: ui.rgb(r: 221, g: 234, b: 254, dark: ui.rgb(r: 34, g: 54, b: 89)) },
+                focus: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)) },
+                transition: Transition { ms: 150, easing: "ease_out" }
+            }),
+        ui.row(width: Size.fill, height: Size.fill, gap: 14.0, align: Align.center, padding: ui.insets_lr(6.0, 6.0), children: children)
+    ])
+}
+
+pub pure fn list_row(icon: string, title: string, detail: string, action: Event) -> View {
+    return row_surface(action: action, label: title, children: [
+        icon_box(symbol: icon, tone: 0),
+        ui.column(width: Size.fill, gap: 2.0, children: [
+            ui.text(value: title, width: Size.fill, height: Size.fixed(21.0),
+                style: TextStyle { size: 14.0, weight: FontWeight.semibold, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) }),
+            ui.text(value: detail, width: Size.fill, height: Size.fixed(18.0),
+                style: TextStyle { size: 12.5, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+        ]),
+        ui.text(value: "›", width: Size.auto, height: Size.fill, align: Align.center,
+            style: TextStyle { size: 16.0, color: ui.rgb(r: 210, g: 218, b: 232, dark: ui.rgb(r: 46, g: 61, b: 87)) })
+    ])
+}
+
+pub pure fn list_row_badge(icon: string, title: string, detail: string, badge: string, tone: i64, action: Event) -> View {
+    return row_surface(action: action, label: title, children: [
+        icon_box(symbol: icon, tone: tone),
+        ui.column(width: Size.fill, gap: 2.0, children: [
+            ui.text(value: title, width: Size.fill, height: Size.fixed(21.0),
+                style: TextStyle { size: 14.0, weight: FontWeight.semibold, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) }),
+            ui.text(value: detail, width: Size.fill, height: Size.fixed(18.0),
+                style: TextStyle { size: 12.5, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+        ]),
+        status.badge(label: badge, tone: tone),
+        ui.text(value: "›", width: Size.auto, height: Size.fill, align: Align.center,
+            style: TextStyle { size: 16.0, color: ui.rgb(r: 210, g: 218, b: 232, dark: ui.rgb(r: 46, g: 61, b: 87)) })
+    ])
+}

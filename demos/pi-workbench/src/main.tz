@@ -1,0 +1,326 @@
+// tzcli — TZ coding-agent CLI, shaped after pi.
+//
+// Layout (this directory is one self-contained project):
+//   main.tz        entry: config, session, context, loop
+//   config.tz      key=value config reader
+//   prompt.tz      system prompt + bounded project context (AGENTS.md)
+//   transcript.tz  message serialization, session JSONL, resume replay
+//   turn.tz        one streamed chat turn (spawn request, drain SSE)
+//   tools.tz       tool schema + dispatch onto the M2 TZ tools
+//
+// Boundaries:
+//   * The model only proposes tool calls; nothing in its text is executed as a
+//     shell command. Tools run with an explicit argv, byte cap and deadline.
+//   * The transcript is owned here and persisted as JSONL; `resume=1` replays
+//     it before the first turn, and compaction drops oldest turns (keeping the
+//     first task message pinned) when the 128 KiB history slot fills up.
+//   * main cannot yield into a spawned HTTPS request; a turn spawns and joins
+//     its request coroutine (see turn.tz), and tool execution stays in main
+//     because pipe reads are blocking (TZ2503).
+import agent_mcp
+import coach
+import std.mcp_stdio
+import config
+import prompt
+import std.console
+import std.io
+import std.mem
+import std.openai
+import std.sys
+import std.text
+import tools.shell
+import transcript
+import turn
+
+const OUT_CAP = 65536
+
+fn say(prefix: string, body: string) -> i64 {
+    io.print_string(prefix)
+    io.print_string(body)
+    io.print_string("\n")
+    return 0
+}
+
+// report_compaction prints one line whenever the history had to drop its
+// oldest turns to make room for a new message.
+fn report_compaction(h: i64, reported: i64) -> i64 {
+    let d = openai.history_dropped(h: h)
+    if d > reported {
+        say(prefix: "[compacted] ", body: "oldest turns dropped from history")
+    }
+    return d
+}
+
+// agent_loop owns the turn structure; tool execution happens here in main.
+fn agent_loop(h: i64, out: i64, task: string, cfg: string) -> i64 {
+    var max_turns = config.get_i64(raw: cfg, key: "max_turns=", fallback: 8)
+    if max_turns <= 0 { max_turns = 8 }
+    if text.len(task) > 0 {
+        let msg = transcript.msg_text(role: 0, body: task)
+        if transcript.push(h: h, cfg: cfg, msg: msg) != 0 { return 18 }
+    }
+    let relay = config.get(raw: cfg, key: "mcp_program=")
+    var client = mcp_stdio.idle()
+    var scan = ""
+    var catalog = ""
+    var selected = 0
+    var request_id = 2
+    var turn_index = 0
+    var dropped = 0
+    while turn_index < max_turns {
+        io.print_string("[assistant] ")
+        let n = turn.stream_turn(h: h, out: out)
+        if n < 0 {
+            io.print_string("\n")
+            say(prefix: "[error] ", body: "chat turn failed")
+            mcp_stdio.close(c: client) return 30
+        }
+        let said = text.from_address(addr: out, len: n)
+        if n > 0 { io.print_string(said) }
+        io.print_string("\n")
+        let count = openai.tool_count(h: h)
+        if count == 0 {
+            if text.len(said) > 0 {
+                let final_msg = transcript.msg_text(role: 1, body: said)
+                if transcript.push(h: h, cfg: cfg, msg: final_msg) != 0 { mcp_stdio.close(c: client) return 18 }
+            }
+            mcp_stdio.close(c: client) return 0
+        }
+        let calls = openai.assistant_tool_calls_json(h: h)
+        if text.len(calls) == 0 { mcp_stdio.close(c: client) return 20 }
+        if transcript.push(h: h, cfg: cfg, msg: calls) != 0 { mcp_stdio.close(c: client) return 20 }
+        var i = 0
+        loop {
+            if i >= count { break }
+            let name = openai.tool_name(h: h, i: i)
+            let cargs = openai.tool_args(h: h, i: i)
+            say(prefix: "[tool] ", body: text.concat(a: text.concat(a: name, b: " "), b: cargs))
+            var result = "ERROR: tool unavailable in this profile."
+            let local = config.get(raw: cfg, key: "provider=") == "qwen4_local"
+            if local == false || config.get_i64(raw: cfg, key: "agent_tools=", fallback: 0) == 2 {
+                if relay != "" && name == "mcp_discover" {
+                    scan = agent_mcp.discover(program: relay)
+                    result = scan
+                }
+                if relay != "" && name == "mcp_register" {
+                    let target = agent_mcp.pid(cargs, "pid")
+                    let app = agent_mcp.field(cargs, "app")
+                    result = "ERROR: discover a local instance first"
+                    if agent_mcp.local_match(scan: scan, app: app, target: target) {
+                        mcp_stdio.close(c: client)
+                        let session = agent_mcp.attach(program: relay, target: target)
+                        client = session.connection
+                        selected = 0
+                        catalog = ""
+                        result = text.concat("ERROR: check window authorization. ", session.error)
+                        if session.error == "" {
+                            catalog = session.response
+                            selected = target
+                            result = catalog
+                        } else {
+                            mcp_stdio.close(c: client)
+                            client = mcp_stdio.idle()
+                        }
+                    }
+                }
+                if relay != "" && name == "mcp_call" {
+                    let tool = agent_mcp.field(cargs, "name")
+                    result = "ERROR: register the local instance and choose a listed tool"
+                    if selected > 0 && selected == agent_mcp.pid(cargs, "pid") && agent_mcp.registered(catalog, tool) {
+                        request_id = request_id + 1
+                        let payload = agent_mcp.field(cargs, "arguments_json")
+                        let reply = mcp_stdio.call(c: client, id: request_id, name: tool, arguments: payload, timeout_ms: 5000)
+                        client = reply.connection
+                        result = reply.response
+                        if reply.error != "" { result = text.concat("ERROR: ", reply.error) }
+                        if client.broken {
+                            selected = 0
+                            mcp_stdio.close(c: client)
+                            client = mcp_stdio.idle()
+                        }
+                    }
+                }
+                if relay == "" || (name != "mcp_discover" && name != "mcp_register" && name != "mcp_call") {
+                    let problem = tools.shell.validate(name: name, args: cargs)
+                    if problem == "" { result = tools.shell.dispatch(name: name, args: cargs, cfg: cfg) }
+                    else { result = problem }
+                }
+            }
+            say(prefix: "[result] ", body: result)
+            let msg = openai.tool_result_json(h: h, i: i, text: result)
+            if transcript.push(h: h, cfg: cfg, msg: msg) != 0 { mcp_stdio.close(c: client) return 21 }
+            i = i + 1
+        }
+        dropped = report_compaction(h: h, reported: dropped)
+        turn_index = turn_index + 1
+    }
+    mcp_stdio.close(c: client) return 31
+}
+
+fn fail(code: i64, msg: string) -> i64 {
+    io.print_string("tzcli: ")
+    io.print_string(msg)
+    io.print_string("\n")
+    return code
+}
+
+fn usage() -> i64 {
+    io.print_string("usage: tzcli [config-file] [--help]\n")
+    io.print_string("  config-file  key=value config (default: cfg.txt in the current directory)\n")
+    io.print_string("  browser <config-file> agents | chat <agent> | history <agent>\n")
+    io.print_string("  --help       show this help\n")
+    io.print_string("exit codes: 0 ok, 2 bad config/session, 4 alloc, 5 tools, 6 missing task, 18/20/21 session, 30 transport, 31 max turns\n")
+    return 0
+}
+
+fn arg(i: i64) -> string {
+    match sys.argv(i) { ok(v) => { return v } err(e) => {} }
+    return ""
+}
+
+fn run_coach() -> i64 {
+    let task_path = arg(2)
+    let source = arg(3)
+    let use_mcp = source == "--mcp"
+    var expected_path = arg(4)
+    var program = ""
+    var extra = arg(5)
+    if use_mcp {
+        program = arg(4)
+        expected_path = arg(5)
+        extra = arg(6)
+    }
+    if task_path == "" || source == "" || extra != "" || (use_mcp && program == "") {
+        io.print_string("coach: usage: tzcli coach <task.json> <plan.json | --mcp mentor-provider> [expected.txt]\n")
+
+        return 2
+    }
+    var path = source
+    if use_mcp { path = program }
+    let outcome = coach.execute_paths(task_path: task_path, source: path, expected_path: expected_path, use_mcp: use_mcp, stop: 0)
+    let printed = outcome.output
+    io.print_string(printed)
+    return outcome.code
+}
+
+fn main() -> i64 {
+    match sys.argv(1) {
+        ok(arg) => { if arg == "coach" { return run_coach() } return run_cli(arg: arg) }
+        err(e) => {}
+    }
+    var path = "cfg.txt"
+    match sys.argv(0) {
+        ok(exe) => { path = config.resolve_in(base_dir: config.dir_of(exe), path: path) }
+        err(e) => {}
+    }
+    let rc = run_cli(arg: path)
+    io.print_string("Press Enter to close TZCLI.\n")
+    match console.read_line(max: 4096) {
+        ok(line) => {}
+        err(e) => {}
+    }
+    return rc
+}
+
+fn run_cli(arg: string) -> i64 {
+    if arg == "--help" || arg == "-h" || arg == "help" { return usage() }
+    let cfg = config.load_file(path: arg)
+    if text.len(cfg) == 0 { return fail(code: 2, msg: "cannot read config file (default cfg.txt; see config.example.txt)") }
+    let local = config.get(raw: cfg, key: "provider=") == "qwen4_local"
+    var api_key = config.get(raw: cfg, key: "api_key=")
+    var host = config.get(raw: cfg, key: "host=")
+    var model = config.get(raw: cfg, key: "model=")
+    if local {
+        api_key = "-"
+        host = "127.0.0.1"
+        if model == "" { model = "Qwen4" }
+    }
+    if text.len(api_key) == 0 { return fail(code: 2, msg: "config: api_key= is required") }
+    if text.len(host) == 0 { return fail(code: 2, msg: "config: host= is required") }
+    let h = openai.new(api_key: api_key, host: host)
+    if h == 0 { return fail(code: 2, msg: "cannot create model session (check api_key/host length)") }
+    openai.set_model(h: h, model: model)
+    if local {
+        let port = config.get_i64(raw: cfg, key: "port=", fallback: 18775)
+        if openai.set_loopback(h: h, port: port) != 0 {
+            openai.free(h: h)
+            return fail(code: 2, msg: "config: invalid local Qwen4 port")
+        }
+    } else {
+        let route = config.get_i64(raw: cfg, key: "route=", fallback: 3)
+        let port = config.get_i64(raw: cfg, key: "port=", fallback: 443)
+        if route == 1 { openai.set_route(h: h, route: 1, address: 16777343, port: port) }
+        if route == 3 { openai.set_port(h: h, port: port) }
+        // Public HTTPS uses the compiler's built-in CA set by default. An
+        // explicit root= DER replaces it (needed for a self-signed mock on
+        // route=1); only install it when the caller actually asked for one.
+        let root_key = config.get(raw: cfg, key: "root=")
+        if text.len(root_key) > 0 {
+            let root_raw = config.load_file(path: config.resolve_in(base_dir: config.dir_of(arg), path: root_key))
+            if text.len(root_raw) == 0 || openai.set_roots(h: h, ptr: text.addr(root_raw), len: text.len(root_raw)) != 0 {
+                openai.free(h: h)
+                return fail(code: 2, msg: "config: invalid root= TLS trust anchor")
+            }
+        }
+    }
+    let out = mem.alloc(size: OUT_CAP, flags: 3)
+    if out == 0 {
+        openai.free(h: h)
+        return fail(code: 4, msg: "out of memory")
+    }
+    openai.set_output(h: h, out: out, cap: OUT_CAP)
+    let system = prompt.build_system(cfg: cfg)
+    if text.len(system) > 0 { openai.set_system(h: h, text: system) }
+    var schema = ""
+    if local == false || config.get_i64(raw: cfg, key: "agent_tools=", fallback: 0) == 2 { schema = tools.shell.schema() }
+    if schema != "" && config.get(raw: cfg, key: "mcp_program=") != "" { schema = agent_mcp.schema(base: schema) }
+    if schema != "" && openai.set_tools(h: h, tools: schema) != 0 {
+        openai.free(h: h)
+        mem.free(addr: out, size: OUT_CAP)
+        return fail(code: 5, msg: "cannot register tool schema")
+    }
+    transcript.replay(h: h, cfg: cfg)
+    var task = config.get(raw: cfg, key: "task=")
+    let task_file = config.get(raw: cfg, key: "task_file=")
+    if text.len(task_file) > 0 {
+        let loaded = config.load_file(path: task_file)
+        if text.len(loaded) > 0 { task = loaded }
+    }
+    if config.get_bool(raw: cfg, key: "interactive=") == 1 {
+        let rc = interactive_loop(h: h, out: out, cfg: cfg)
+        openai.free(h: h)
+        mem.free(addr: out, size: OUT_CAP)
+        return rc
+    }
+    if text.len(task) == 0 {
+        openai.free(h: h)
+        mem.free(addr: out, size: OUT_CAP)
+        return fail(code: 6, msg: "set task=, task_file= or interactive=1 in cfg.txt")
+    }
+    let rc = agent_loop(h: h, out: out, task: task, cfg: cfg)
+    openai.free(h: h)
+    mem.free(addr: out, size: OUT_CAP)
+    return rc
+}
+
+// interactive_loop reads one task per stdin line and runs it in the shared
+// session, so follow-up lines continue the same conversation. `exit`/`quit`
+// or end-of-input ends the session.
+fn interactive_loop(h: i64, out: i64, cfg: string) -> i64 {
+    var rc = 0
+    loop {
+        io.print_string("tzcli> ")
+        match console.read_line(max: 65536) {
+            ok(line) => {
+                if line == "exit" { break }
+                if line == "quit" { break }
+                if text.len(line) > 0 {
+                    let r = agent_loop(h: h, out: out, task: line, cfg: cfg)
+                    if r != 0 { rc = r }
+                }
+            }
+            err(e) => { break }
+        }
+    }
+    return rc
+}

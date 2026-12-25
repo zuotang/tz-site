@@ -1,0 +1,222 @@
+// Stateful behavior and event construction stay in pi-workbench.tz.
+import std.ui
+import std.text
+
+
+pub pure fn thought_caption(open: bool, running: bool) -> string {
+    if running {
+        if open { return "思考中  ⌃" }
+        return "思考中  ⌄"
+    }
+    if open { return "思考过程  ⌃" }
+    return "思考过程  ⌄"
+}
+
+
+pub pure fn disclosure_button(caption: string, action: Event) -> View {
+    return ui.button(text: caption, event: action, width: Size.fill, height: Size.fixed(25.0), border_width: 1.0,
+        style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(28, 84, 77) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(231, 243, 240), border: ui.rgb(193, 220, 213), radius: 6.0 },
+            hover: Deco { background: ui.rgb(214, 237, 231) },
+            focus: Deco { border: ui.rgb(11, 133, 118) }
+        })
+}
+
+
+pure fn thinking_label(mode: i64) -> string {
+    if mode == 0 { return "快速" }
+    if mode == 2 { return "低" }
+    if mode == 3 { return "中" }
+    if mode == 4 { return "高" }
+    if mode == 5 { return "极高" }
+    return "默认"
+}
+
+
+pub pure fn composer_icon(caption: string, action: Event) -> View {
+    return ui.button(text: caption, event: action,
+        width: Size.fixed(34.0), height: Size.fixed(34.0), border_width: 0.0,
+        style: TextStyle { size: 17.0, weight: FontWeight.normal, color: ui.rgb(53, 69, 75) },
+        styles: Styles { base: Deco { background: ui.rgb(231, 236, 238), radius: 17.0 },
+            hover: Deco { background: ui.rgb(218, 232, 229) } })
+}
+
+
+pure fn chosen_thinking_label(mode: i64, selected: i64) -> string {
+    let label = thinking_label(mode)
+    if mode == selected { return "${label}  ✓" }
+    return label
+}
+
+
+pub pure fn thinking_option(mode: i64, selected: i64, action: Event) -> View {
+    return inspector_button(caption: chosen_thinking_label(mode, selected), action: action, height: 25.0)
+}
+
+
+pub pure fn active_caption(id: i64, current: i64, name: string) -> string {
+    if id == current { return "●  ${name}" }
+    return name
+}
+
+
+pub pure fn muted(value: string) -> View {
+    return ui.text(value: value, style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(85, 97, 107) })
+}
+
+
+pub pure fn title(value: string) -> View {
+    return ui.text(value: value, style: TextStyle { size: 15.0, weight: FontWeight.bold, color: ui.rgb(20, 25, 29) })
+}
+
+
+pub pure fn rule() -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(1.0), background: ui.rgb(220, 225, 229), border_width: 0.0, child: ui.text(value: ""))
+}
+
+
+pub pure fn ready(value: string) -> View {
+    return ui.box(height: Size.fixed(21.0), padding: ui.insets_lr(8.0, 8.0), border_width: 0.0, radius: 10.5,
+        background: ui.rgb(217, 241, 236), child: ui.row(height: Size.fill, align: Align.center, children: [
+            ui.text(value: value, style: TextStyle { size: 11.0, weight: FontWeight.bold, color: ui.rgb(11, 110, 96) })
+        ]))
+}
+
+
+pub pure fn blue(value: string) -> View {
+    return ui.box(height: Size.fixed(21.0), padding: ui.insets_lr(8.0, 8.0), border_width: 0.0, radius: 10.5,
+        background: ui.rgb(222, 233, 251), child: ui.row(height: Size.fill, align: Align.center, children: [
+            ui.text(value: value, style: TextStyle { size: 11.0, weight: FontWeight.bold, color: ui.rgb(36, 87, 179) })
+        ]))
+}
+
+
+pub pure fn amber(value: string) -> View {
+    return ui.box(height: Size.fixed(21.0), padding: ui.insets_lr(8.0, 8.0), border_width: 0.0, radius: 10.5,
+        background: ui.rgb(251, 239, 213), child: ui.row(height: Size.fill, align: Align.center, children: [
+            ui.text(value: value, style: TextStyle { size: 11.0, weight: FontWeight.bold, color: ui.rgb(139, 84, 12) })
+        ]))
+}
+
+
+pure fn red(value: string) -> View {
+    return ui.box(height: Size.fixed(21.0), padding: ui.insets_lr(8.0, 8.0), border_width: 0.0, radius: 10.5,
+        background: ui.rgb(250, 222, 218), child: ui.row(height: Size.fill, align: Align.center, children: [
+            ui.text(value: value, style: TextStyle { size: 11.0, weight: FontWeight.bold, color: ui.rgb(179, 55, 43) })
+        ]))
+}
+
+
+pub pure fn chrome() -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(35.0), padding: ui.insets_lr(14.0, 6.0), window_drag: true,
+        background: ui.rgb(255, 255, 255), border_width: 0.0,
+        child: ui.row(width: Size.fill, height: Size.fill, gap: 5.0, align: Align.center, children: [
+            ui.box(width: Size.fill, child: muted("Pi 工作台  /  本地工作区")),
+            ui.button(text: "–", semantic_label: "最小化", window_action: WindowAction.minimize, width: Size.fixed(33.0), height: Size.fixed(26.0), border_width: 0.0, padding: ui.insets_all(0.0), style: TextStyle { size: 14.0, weight: FontWeight.normal, color: ui.rgb(85, 97, 107) }, styles: Styles { base: Deco { background: ui.rgb(255, 255, 255), border: ui.rgb(220, 225, 229), radius: 8.0 }, hover: Deco { background: ui.rgb(217, 241, 236), border: ui.rgb(11, 133, 118), radius: 8.0 }, pressed: Deco { background: ui.rgb(196, 226, 219), border: ui.rgb(11, 133, 118), radius: 8.0 } }),
+            ui.button(text: "□", semantic_label: "最大化或还原", window_action: WindowAction.maximize, width: Size.fixed(33.0), height: Size.fixed(26.0), border_width: 0.0, padding: ui.insets_all(0.0), style: TextStyle { size: 14.0, weight: FontWeight.normal, color: ui.rgb(85, 97, 107) }, styles: Styles { base: Deco { background: ui.rgb(255, 255, 255), border: ui.rgb(220, 225, 229), radius: 8.0 }, hover: Deco { background: ui.rgb(217, 241, 236), border: ui.rgb(11, 133, 118), radius: 8.0 }, pressed: Deco { background: ui.rgb(196, 226, 219), border: ui.rgb(11, 133, 118), radius: 8.0 } }),
+            ui.button(text: "×", semantic_label: "关闭", window_action: WindowAction.close, width: Size.fixed(33.0), height: Size.fixed(26.0), border_width: 0.0, padding: ui.insets_all(0.0), style: TextStyle { size: 14.0, weight: FontWeight.normal, color: ui.rgb(85, 97, 107) }, styles: Styles { base: Deco { background: ui.rgb(255, 255, 255), border: ui.rgb(220, 225, 229), radius: 8.0 }, hover: Deco { background: ui.rgb(217, 241, 236), border: ui.rgb(11, 133, 118), radius: 8.0 }, pressed: Deco { background: ui.rgb(196, 226, 219), border: ui.rgb(11, 133, 118), radius: 8.0 } })
+        ]))
+}
+
+
+pub pure fn role_label(role: string) -> View {
+    return ui.box(width: Size.fixed(42.0), child: ui.text(value: role, style: TextStyle { size: 11.0, weight: FontWeight.bold, color: ui.rgb(11, 110, 96) }))
+}
+
+
+pub pure fn body_text(body: string) -> View {
+    return ui.text(value: body, width: Size.fill, height: Size.auto, style: TextStyle { size: 14.0, weight: FontWeight.normal, color: ui.rgb(20, 25, 29) })
+}
+
+
+pub pure fn bubble(content: View, marker: View, body: string) -> View {
+    return ui.row(width: Size.fill, gap: 10.0, align: Align.start, children: [
+        marker,
+        ui.box(copy_text: body, width: Size.fill, height: Size.auto, padding: ui.insets_all(10.0), background: ui.rgb(255, 255, 255),
+            border: ui.rgb(220, 225, 229), border_width: 1.0, radius: 10.0, child: content)
+    ])
+}
+
+
+pub pure fn message(role: string, body: string) -> View {
+    return bubble(marker: role_label(role), content: body_text(body), body: body)
+}
+
+
+pub pure fn diff_added(body: string) -> View {
+    return ui.text(value: body, width: Size.fill, padding: ui.insets_all(4.0), border_width: 0.0, background: ui.rgb(217, 241, 236),
+        style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(11, 110, 96) })
+}
+
+
+pub pure fn diff_removed(body: string) -> View {
+    return ui.text(value: body, width: Size.fill, padding: ui.insets_all(4.0), border_width: 0.0, background: ui.rgb(250, 222, 218),
+        style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(179, 55, 43) })
+}
+
+
+pub pure fn inspector_button(caption: string, action: Event, height: f64) -> View {
+    return ui.button(text: caption, event: action, width: Size.fill, height: Size.fixed(height),
+        border_width: 1.0, padding: ui.insets_lr(6.0, 6.0),
+        style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(38, 53, 61) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(255, 255, 255), border: ui.rgb(220, 225, 229), radius: 7.0 },
+            hover: Deco { background: ui.rgb(235, 246, 243) },
+            pressed: Deco { background: ui.rgb(215, 237, 231) },
+            focus: Deco { border: ui.rgb(11, 133, 118) },
+            transition: Transition { ms: 110, easing: "ease_out" }
+        })
+}
+
+
+pure fn tab_caption(label: string, selected: bool) -> string {
+    if selected { return "✓  ${label}" }
+    return label
+}
+
+
+pub pure fn inspector_tab(label: string, selected: bool, action: Event) -> View {
+    return ui.box(width: Size.fixed(88.0), height: Size.fixed(34.0),
+        child: inspector_button(caption: tab_caption(label: label, selected: selected), action: action, height: 34.0))
+}
+
+
+pub pure fn budget_info(sent: i64, cut: i64, pending: bool) -> string {
+    if pending { return "已预约：下一次发送时生成摘要" }
+    var active = sent - cut
+    if active < 0 { active = 0 }
+    return "近期历史 ${active} B · 已摘要前缀 ${cut} B"
+}
+
+// Actual tool results reuse the transcript bubble and never affect model input.
+pub pure fn tool_card(heading: string, target: string, output: string, opened: bool, action: Event) -> View {
+    return bubble(body: tool_copy_text(opened: opened, output: output), marker: role_label("TOOL"), content:
+        ui.column(width: Size.fill, gap: 5.0, children: [
+            ui.row(width: Size.fill, align: Align.center, gap: 8.0, children: [
+                blue("工具"),
+                ui.text(value: heading, width: Size.fill, height: Size.fixed(24.0),
+                    style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(55, 71, 83) }),
+                ui.box(width: Size.fixed(64.0), height: Size.fixed(25.0),
+                    child: disclosure_button(caption: result_caption(opened), action: action))
+            ]),
+            ui.if(condition: opened, child: ui.column(width: Size.fill, gap: 5.0, children: [
+                rule(),
+                ui.if(condition: target != "", child: ui.text(value: target, width: Size.fill, height: Size.auto,
+                    style: TextStyle { size: 11.0, weight: FontWeight.normal, color: ui.rgb(90, 104, 114) })),
+                ui.text(value: output, width: Size.fill, height: Size.auto,
+                    style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(38, 53, 61) })
+            ]))
+        ]))
+}
+
+pure fn result_caption(opened: bool) -> string {
+    if opened { return "收起" }
+    return "详情"
+}
+
+
+pure fn tool_copy_text(opened: bool, output: string) -> string {
+    if opened { return output }
+    return ""
+}

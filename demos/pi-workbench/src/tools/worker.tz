@@ -1,0 +1,84 @@
+// One tool job at a time. UI and OS worker exchange only owned byte buffers.
+import std.mem
+import std.sync
+import std.text
+import std.thread
+import tools.shell
+
+const HANDLE = 0
+const DONE = 8
+const STOP = 16
+const OUT_LEN = 24
+const NAME_LEN = 32
+const ARGS_LEN = 40
+const CFG_LEN = 48
+const NAME = 64
+const ARGS = 128
+const CFG = 65664
+const OUT = 66176
+const OUT_CAP = 65536
+const SIZE = 131712
+
+pub fn new() -> i64 { return mem.alloc(size: SIZE, flags: 3) }
+
+fn kernel(job: i64) -> i64 {
+    let name = text.from_address(addr: job + NAME, len: mem.read_i64_fast(job + NAME_LEN, 8))
+    let args = text.from_address(addr: job + ARGS, len: mem.read_i64_fast(job + ARGS_LEN, 8))
+    let cfg = text.from_address(addr: job + CFG, len: mem.read_i64_fast(job + CFG_LEN, 8))
+    var result = "Cancelled before execution."
+    if sync.atomic_load(addr: job + STOP) == 0 {
+        result = tools.shell.dispatch_controlled(name: name, args: args, cfg: cfg, stop: job + STOP)
+    }
+    var n = text.len(result)
+    if n > OUT_CAP { n = OUT_CAP }
+    if n > 0 { mem.copy(job + OUT, text.addr(result), n) }
+    mem.write_i64_fast(addr: job + OUT_LEN, len: 8, value: n)
+    sync.atomic_store(addr: job + DONE, value: 1)
+    return 0
+}
+
+pub fn start(job: i64, name: string, args: string, cfg: string) -> bool {
+    let name_n = text.len(name)
+    let args_n = text.len(args)
+    let cfg_n = text.len(cfg)
+    if job == 0 || name_n > 64 || args_n > 65536 || cfg_n > 512 || mem.read_i64_fast(job + HANDLE, 8) != 0 { return false }
+    mem.copy(job + NAME, text.addr(name), name_n)
+    mem.copy(job + ARGS, text.addr(args), args_n)
+    mem.copy(job + CFG, text.addr(cfg), cfg_n)
+    mem.write_i64_fast(addr: job + NAME_LEN, len: 8, value: name_n)
+    mem.write_i64_fast(addr: job + ARGS_LEN, len: 8, value: args_n)
+    mem.write_i64_fast(addr: job + CFG_LEN, len: 8, value: cfg_n)
+    sync.atomic_store(addr: job + DONE, value: 0)
+    sync.atomic_store(addr: job + STOP, value: 0)
+    let handle = thread.spawn(kernel: kernel, arg: job)
+    mem.write_i64_fast(addr: job + HANDLE, len: 8, value: handle)
+    return handle != 0
+}
+
+pub fn done(job: i64) -> bool { return sync.atomic_load(addr: job + DONE) == 1 }
+
+pub fn stop(job: i64) -> i64 {
+    sync.atomic_store(addr: job + STOP, value: 1)
+    return 0
+}
+
+fn reap(job: i64) -> i64 {
+    let handle = mem.read_i64_fast(job + HANDLE, 8)
+    if handle != 0 {
+        thread.join_handle(handle: handle)
+        mem.write_i64_fast(addr: job + HANDLE, len: 8, value: 0)
+    }
+    return 0
+}
+
+pub fn finish(job: i64) -> string {
+    reap(job: job)
+    let n = mem.read_i64_fast(job + OUT_LEN, 8)
+    return text.substr(text.from_address(addr: job + OUT, len: n), 0, n)
+}
+
+pub fn close(job: i64) -> i64 {
+    stop(job: job)
+    reap(job: job)
+    return mem.free(addr: job, size: SIZE)
+}

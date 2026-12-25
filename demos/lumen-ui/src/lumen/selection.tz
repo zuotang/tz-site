@@ -1,0 +1,122 @@
+// LUMEN selection: segmented, filter/tag chips, date strip over glass.
+import std.ui
+import std.text
+import lumen.tokens as tokens
+
+pure fn seg_hit(label: string, action: Event) -> View {
+    return ui.button(hover_highlight: true, drag_select: "choice", text: "", semantic_label: label, event: action,
+        width: Size.fill, height: Size.fill, border_width: 0.0, radius: 19.0, bare: true)
+}
+
+pub pure fn segmented(tint: i64, offset: i64, first: string, second: string, third: string,
+        left: Event, middle: Event, right: Event) -> View {
+    return ui.box(width: Size.fixed(240.0), height: Size.fixed(44.0), padding: ui.insets_all(4.0),
+        radius: 22.0, border_width: 0.0,
+        backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+        child: ui.stack(width: Size.fill, height: Size.fill, children: [
+            ui.row(width: Size.fill, height: Size.fill, children: [
+                seg_hit(label: first, action: left),
+                seg_hit(label: second, action: middle),
+                seg_hit(label: third, action: right)
+            ]),
+            ui.box(width: Size.fixed(74.0), height: Size.fill, radius: 19.0, border_width: 0.0,
+                background: ui.rgb(r: 60, g: 68, b: 88), translate_x: offset, drag_thumb: true,
+                transition_ms: 220, transition_easing: "out", child: ui.text(value: "")),
+            ui.row(width: Size.fill, height: Size.fill, children: [
+                ui.row(width: Size.fraction(0.3333), height: Size.fill, align: Align.center, justify: Justify.center, children: [
+                    ui.if(condition: offset == 0, child: ui.text(value: first, width: Size.fill, height: Size.fill, align: Align.center,
+                        style: TextStyle { size: 13.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) })),
+                    ui.if(condition: offset != 0, child: ui.text(value: first, width: Size.fill, height: Size.fill, align: Align.center,
+                        style: TextStyle { size: 13.0, color: ui.rgb(r: 184, g: 192, b: 207) }))
+                ]),
+                ui.row(width: Size.fraction(0.3333), height: Size.fill, align: Align.center, justify: Justify.center, children: [
+                    ui.if(condition: offset == 74, child: ui.text(value: second, width: Size.fill, height: Size.fill, align: Align.center,
+                        style: TextStyle { size: 13.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) })),
+                    ui.if(condition: offset != 74, child: ui.text(value: second, width: Size.fill, height: Size.fill, align: Align.center,
+                        style: TextStyle { size: 13.0, color: ui.rgb(r: 184, g: 192, b: 207) }))
+                ]),
+                ui.row(width: Size.fraction(0.3333), height: Size.fill, align: Align.center, justify: Justify.center, children: [
+                    ui.if(condition: offset == 148, child: ui.text(value: third, width: Size.fill, height: Size.fill, align: Align.center,
+                        style: TextStyle { size: 13.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) })),
+                    ui.if(condition: offset != 148, child: ui.text(value: third, width: Size.fill, height: Size.fill, align: Align.center,
+                        style: TextStyle { size: 13.0, color: ui.rgb(r: 184, g: 192, b: 207) }))
+                ])
+            ])
+        ]))
+}
+
+pub pure fn seg_offset(index: i64) -> i64 {
+    if index == 0 { return 0 }
+    if index == 1 { return 74 }
+    return 148
+}
+
+pub pure fn chip(tint: i64, label: string, selected: bool, action: Event) -> View {
+    return ui.stack(width: Size.auto, height: Size.fixed(35.0), children: [
+        ui.if(condition: selected, child: ui.box(width: Size.fill, height: Size.fill, radius: 18.0, border_width: 0.0,
+            backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+            child: ui.text(value: ""))),
+        ui.if(condition: selected == false, child: ui.box(width: Size.fill, height: Size.fill, radius: 18.0, border_width: 1.0,
+            border: ui.rgb(r: 60, g: 68, b: 86),
+            backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+            child: ui.text(value: ""))),
+        ui.button(hover_highlight: true, text: "", semantic_label: label, event: action, width: Size.fill, height: Size.fill,
+            border_width: 0.0, radius: 18.0, bare: true),
+        ui.row(width: Size.auto, height: Size.fill, align: Align.center, gap: 7.0, padding: ui.insets_lr(16.0, 16.0), children: [
+            ui.if(condition: selected, child: ui.box(width: Size.fixed(6.0), height: Size.fixed(6.0), radius: 3.0,
+                border_width: 0.0, background: ui.rgb(r: 131, g: 169, b: 255), child: ui.text(value: ""))),
+            ui.text(value: label, width: Size.auto, height: Size.fixed(20.0), align: Align.center,
+                style: TextStyle { size: 13.0, weight: FontWeight.semibold,
+                    color: ui.rgb(r: 255, g: 255, b: 255) })
+        ])
+    ])
+}
+
+pub pure fn chip_inactive(tint: i64, label: string, action: Event) -> View {
+    return ui.stack(width: Size.auto, height: Size.fixed(35.0), children: [
+        ui.box(width: Size.fill, height: Size.fill, radius: 18.0, border_width: 0.0,
+            backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+            child: ui.text(value: "")),
+        ui.button(hover_highlight: true, text: "", semantic_label: label, event: action, width: Size.fill, height: Size.fill,
+            border_width: 0.0, radius: 18.0, bare: true),
+        ui.row(width: Size.auto, height: Size.fill, align: Align.center, padding: ui.insets_lr(17.0, 17.0), children: [
+            ui.text(value: label, width: Size.auto, height: Size.fixed(20.0), align: Align.center,
+                style: TextStyle { size: 13.0, weight: FontWeight.semibold, color: ui.rgb(r: 184, g: 192, b: 207) })
+        ])
+    ])
+}
+
+pub pure fn tag_chip(tint: i64, label: string, remove: Event) -> View {
+    return ui.stack(width: Size.auto, height: Size.fixed(35.0), children: [
+        ui.box(width: Size.fill, height: Size.fill, radius: 18.0, border_width: 0.0,
+            backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+            child: ui.text(value: "")),
+        ui.button(hover_highlight: true, text: "", semantic_label: label, event: remove, width: Size.fill, height: Size.fill,
+            border_width: 0.0, radius: 18.0, bare: true),
+        ui.row(width: Size.auto, height: Size.fill, align: Align.center, gap: 7.0, padding: ui.insets_lr(17.0, 14.0), children: [
+            ui.text(value: label, width: Size.auto, height: Size.fixed(20.0), align: Align.center,
+                style: TextStyle { size: 13.0, weight: FontWeight.semibold, color: ui.rgb(r: 184, g: 192, b: 207) }),
+            ui.text(value: "×", width: Size.auto, height: Size.fixed(20.0), align: Align.center,
+                style: TextStyle { size: 14.0, color: ui.rgb(r: 146, g: 157, b: 176) })
+        ])
+    ])
+}
+
+pub pure fn date_chip(tint: i64, weekday: string, day: string, selected: bool, action: Event) -> View {
+    return ui.stack(width: Size.fixed(54.0), height: Size.fixed(66.0), children: [
+        ui.if(condition: selected, child: ui.box(width: Size.fill, height: Size.fill, radius: 17.0, border_width: 0.0,
+            background: ui.rgb(r: 131, g: 169, b: 255), child: ui.text(value: ""))),
+        ui.if(condition: selected == false, child: ui.box(width: Size.fill, height: Size.fill, radius: 17.0, border_width: 0.0,
+            backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+            child: ui.text(value: ""))),
+        ui.button(hover_highlight: true, text: "", semantic_label: weekday, event: action, width: Size.fill, height: Size.fill,
+            border_width: 0.0, radius: 17.0, bare: true),
+        ui.column(width: Size.fill, height: Size.fill, align: Align.center, justify: Justify.center, gap: 3.0, children: [
+            ui.text(value: weekday, width: Size.fill, height: Size.fixed(14.0), align: Align.center,
+                style: TextStyle { size: 10.0, color: ui.rgb(r: 146, g: 157, b: 176) }),
+            ui.text(value: day, width: Size.fill, height: Size.fixed(22.0), align: Align.center,
+                style: TextStyle { size: 16.0, weight: FontWeight.semibold,
+                    color: ui.rgb(r: 255, g: 255, b: 255) })
+        ])
+    ])
+}

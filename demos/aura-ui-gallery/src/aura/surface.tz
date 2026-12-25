@@ -1,0 +1,177 @@
+// AURA surface primitives: page canvas, cards, panels and typography.
+import std.ui
+import std.controls
+import std.text
+import aura.tokens as tokens
+
+pub pure fn canvas(content: View) -> View {
+    return ui.box(width: Size.fill, height: Size.fill, border_width: 0.0,
+        background: ui.rgb(r: 244, g: 246, b: 250, dark: ui.rgb(r: 7, g: 11, b: 20)),
+        child: ui.stack(width: Size.fill, height: Size.fill, children: [
+            grid(),
+            content
+        ]))
+}
+
+// 48px reference grid behind page content. Radial edge mask is not available
+// in TZ Paint; lines stay uniformly subtle instead of being faked.
+pub pure fn grid() -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        ui.column(width: Size.fill, height: Size.auto, gap: 47.0, children: [
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+        ]),
+        ui.row(width: Size.auto, height: Size.fill, gap: 47.0, children: [
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+            ui.box(width: Size.fixed(1.0), height: Size.fill, border_width: 0.0, opacity: 10, background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)), child: ui.text(value: "")),
+        ])
+    ])
+}
+
+
+
+pub pure fn card(children: List<View>) -> View {
+    return ui.box(width: Size.fill, radius: tokens.R_L, border_width: 1.0,
+        background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+        border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+        padding: ui.insets_all(22.0), adaptive_padding: true,
+        shadow_color: ui.rgb(r: 15, g: 30, b: 60), shadow_opacity: 0.06, shadow_blur: 8.0, shadow_offset_y: 2.0,
+        child: ui.column(width: Size.fill, gap: 12.0, adaptive_gap: true, children: children))
+}
+
+pub pure fn glass(content: View) -> View {
+    return ui.box(width: Size.fill, radius: tokens.R_L, border_width: 1.0,
+        background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+        border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 46, g: 61, b: 87)),
+        backdrop_blur: 18.0,
+        padding: ui.insets_all(16.0), child: content)
+}
+
+// Label + divider line, mirrors ui2.html ".pt" panel titles. Kept inline so
+// native component expansion never recurses through nested component calls.
+pub pure fn panel(title: string, children: List<View>) -> View {
+    return ui.box(width: Size.fill, radius: tokens.R_L, border_width: 1.0,
+        background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+        border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+        padding: ui.insets_all(22.0), adaptive_padding: true,
+        shadow_color: ui.rgb(r: 15, g: 30, b: 60), shadow_opacity: 0.06, shadow_blur: 8.0, shadow_offset_y: 2.0,
+        child: ui.column(width: Size.fill, gap: 12.0, adaptive_gap: true, children: [
+            panel_title(label: title),
+            ui.column(width: Size.fill, gap: 12.0, children: children)
+        ]))
+}
+
+pub pure fn panel_title(label: string) -> View {
+    return ui.row(width: Size.fill, height: Size.fixed(18.0), gap: 10.0, align: Align.center, children: [
+        ui.text(value: label, width: Size.auto, height: Size.fill, align: Align.center,
+            style: TextStyle { size: 11.0, weight: FontWeight.semibold, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) }),
+        ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0,
+            background: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)), child: ui.text(value: ""))
+    ])
+}
+
+pub pure fn section(index: string, title: string) -> View {
+    return ui.row(width: Size.fill, height: Size.fixed(36.0), gap: 12.0, align: Align.center, children: [
+        ui.text(value: index, width: Size.auto, height: Size.fill, align: Align.center,
+            style: TextStyle { size: 12.0, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) }),
+        ui.text(value: title, width: Size.auto, height: Size.fill, align: Align.center,
+            style: TextStyle { size: 22.0, weight: FontWeight.semibold, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) }),
+        ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0,
+            background: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)), child: ui.text(value: ""))
+    ])
+}
+
+pub pure fn heading(label: string) -> View {
+    return ui.text(value: label, width: Size.fill, height: Size.fixed(28.0),
+        style: TextStyle { size: 22.0, weight: FontWeight.semibold, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) })
+}
+
+pub pure fn subheading(label: string) -> View {
+    return ui.text(value: label, width: Size.fill, height: Size.auto,
+        style: TextStyle { size: 15.0, weight: FontWeight.semibold, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) })
+}
+
+pub pure fn body(label: string) -> View {
+    return ui.text(value: label, width: Size.fill, height: Size.auto,
+        style: TextStyle { size: 13.5, weight: FontWeight.normal, color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) })
+}
+
+pub pure fn muted(label: string) -> View {
+    return ui.text(value: label, width: Size.fill, height: Size.auto,
+        style: TextStyle { size: 12.5, weight: FontWeight.normal, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+}
+
+pub pure fn caption(label: string) -> View {
+    return ui.text(value: label, width: Size.auto, height: Size.fixed(18.0), align: Align.center,
+        style: TextStyle { size: 10.5, weight: FontWeight.semibold, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+}
+
+pub pure fn divider() -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0,
+        background: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)), child: ui.text(value: ""))
+}
+
+pub pure fn spacer(height: f64) -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(height), border_width: 0.0, child: ui.text(value: ""))
+}
+
+// Thin grid backdrop pattern is intentionally absent: TZ has no repeating
+// background paint. Keep the page canvas flat.
+pub pure fn hero(tag: string, title: string, detail: string) -> View {
+    return ui.column(width: Size.fill, gap: 10.0, padding: ui.insets_all(4.0), children: [
+        ui.text(value: tag, width: Size.fill, height: Size.fixed(18.0),
+            style: TextStyle { size: 11.0, weight: FontWeight.semibold, color: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)) }),
+        ui.text(value: title, width: Size.fill, height: Size.fixed(44.0),
+            style: TextStyle { size: 38.0, weight: FontWeight.bold, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) }),
+        ui.text(value: detail, width: Size.fill, height: Size.auto,
+            style: TextStyle { size: 14.0, color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) })
+    ])
+}

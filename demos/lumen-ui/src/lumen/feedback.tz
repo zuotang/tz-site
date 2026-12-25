@@ -1,0 +1,211 @@
+// LUMEN feedback: alerts, toast, tooltip, modal, bottom sheet, action sheet.
+import std.ui
+import std.text
+import lumen.tokens as tokens
+import lumen.data as data
+import lumen.button as button
+
+pub pure fn alert(tint: i64, title: string, detail: string, tone: i64) -> View {
+    return ui.box(width: Size.fill, height: Size.auto, radius: 18.0, border_width: 0.0,
+        padding: ui.insets_all(16.0),
+        backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+        child: ui.row(width: Size.fill, gap: 12.0, align: Align.center, children: [
+            ui.stack(width: Size.fixed(3.0), height: Size.fixed(40.0), children: [
+                ui.if(condition: tone <= 0, child: ui.box(width: Size.fill, height: Size.fill, radius: 2.0, border_width: 0.0,
+                    background: ui.rgb(r: 131, g: 169, b: 255), child: ui.text(value: ""))),
+                ui.if(condition: tone == 1, child: ui.box(width: Size.fill, height: Size.fill, radius: 2.0, border_width: 0.0,
+                    background: ui.rgb(r: 52, g: 211, b: 153), child: ui.text(value: ""))),
+                ui.if(condition: tone == 2, child: ui.box(width: Size.fill, height: Size.fill, radius: 2.0, border_width: 0.0,
+                    background: ui.rgb(r: 251, g: 191, b: 36), child: ui.text(value: ""))),
+                ui.if(condition: tone == 3, child: ui.box(width: Size.fill, height: Size.fill, radius: 2.0, border_width: 0.0,
+                    background: ui.rgb(r: 248, g: 113, b: 113), child: ui.text(value: "")))
+            ]),
+            ui.column(width: Size.fill, gap: 3.0, children: [
+                ui.text(value: title, width: Size.fill, height: Size.fixed(21.0),
+                    style: TextStyle { size: 14.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) }),
+                ui.text(value: detail, width: Size.fill, height: Size.auto,
+                    style: TextStyle { size: 13.0, color: ui.rgb(r: 184, g: 192, b: 207) })
+            ])
+        ]))
+}
+
+pub pure fn toast(tint: i64, title: string, detail: string) -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(60.0), radius: 30.0, border_width: 0.0,
+        padding: ui.insets_lr(18.0, 18.0),
+        backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+        child: ui.row(width: Size.fill, height: Size.fill, gap: 12.0, align: Align.center, children: [
+            ui.box(width: Size.fixed(32.0), height: Size.fixed(32.0), radius: 16.0, border_width: 0.0,
+                background: ui.rgb(r: 131, g: 169, b: 255),
+                child: ui.stack(width: Size.fill, height: Size.fill, align: Align.center, children: [
+                    ui.text(value: "◈", style: TextStyle { size: 14.0, color: ui.rgb(r: 255, g: 255, b: 255) })
+                ])),
+            ui.column(width: Size.fill, gap: 2.0, children: [
+                ui.text(value: title, width: Size.fill, height: Size.fixed(18.0),
+                    style: TextStyle { size: 13.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) }),
+                ui.text(value: detail, width: Size.fill, height: Size.fixed(15.0),
+                    style: TextStyle { size: 11.5, color: ui.rgb(r: 184, g: 192, b: 207) })
+            ])
+        ]))
+}
+
+pub pure fn tooltip(id: string, label: string) -> View {
+    return ui.box(hover_for: id, width: Size.auto, height: Size.fixed(32.0), radius: 10.0, border_width: 0.0,
+        background: ui.rgb(r: 32, g: 38, b: 51), padding: ui.insets_lr(12.0, 12.0),
+        child: ui.row(width: Size.auto, height: Size.fill, align: Align.center, children: [
+            ui.text(value: label, width: Size.auto, height: Size.fill, align: Align.center,
+                style: TextStyle { size: 10.5, weight: FontWeight.medium, color: ui.rgb(r: 255, g: 255, b: 255) })
+        ]))
+}
+
+pure fn modal_body(tint: i64, open: bool, title: string, detail: string,
+        accept_label: string, accept: Event, cancel: Event) -> View {
+    return ui.column(width: Size.fill, gap: 12.0, children: [
+        ui.text(value: title, width: Size.fill, height: Size.fixed(28.0),
+            style: TextStyle { size: 20.0, weight: FontWeight.bold, color: ui.rgb(r: 255, g: 255, b: 255) }),
+        ui.text(value: detail, width: Size.fill, height: Size.auto,
+            style: TextStyle { size: 14.0, color: ui.rgb(r: 184, g: 192, b: 207) }),
+        ui.if(condition: open, child: ui.row(width: Size.fill, gap: 11.0, justify: Justify.end, align: Align.center, children: [
+            button.sm(label: "取消", action: cancel, tint: tint),
+            button.sm(label: accept_label, action: accept, tint: tint)
+        ]))
+    ])
+}
+
+pure fn modal_card(tint: i64, open: bool, opacity: i64, offset_y: i64, title: string, detail: string,
+        accept_label: string, accept: Event, cancel: Event, compact: bool) -> View {
+    if compact {
+        return ui.box(width: Size.fill, radius: 32.0, border_width: 0.0,
+            padding: ui.insets_all(22.0),
+            opacity: opacity, translate_y: offset_y, transition_ms: 260, transition_easing: "out",
+            backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+            child: modal_body(tint: tint, open: open, title: title, detail: detail,
+                accept_label: accept_label, accept: accept, cancel: cancel))
+    }
+    return ui.box(width: Size.fixed(420.0), radius: 32.0, border_width: 0.0,
+        padding: ui.insets_all(30.0),
+        opacity: opacity, translate_y: offset_y, transition_ms: 260, transition_easing: "out",
+        backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+        child: modal_body(tint: tint, open: open, title: title, detail: detail,
+            accept_label: accept_label, accept: accept, cancel: cancel))
+}
+
+pure fn backdrop_box(open: bool, opacity: i64) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        ui.box(width: Size.fill, height: Size.fill, border_width: 0.0,
+            background: ui.rgb(r: 5, g: 8, b: 18), opacity: opacity, transition_ms: 260, transition_easing: "out",
+            child: ui.text(value: ""))
+    ])
+}
+
+pub pure fn modal(tint: i64, open: bool, backdrop: i64, opacity: i64, offset_y: i64,
+        title: string, detail: string, accept_label: string, accept: Event, cancel: Event, close: Event,
+        compact: bool) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        ui.box(width: Size.fill, height: Size.fill, border_width: 0.0,
+            background: ui.rgb(r: 5, g: 8, b: 18), opacity: backdrop, transition_ms: 260, transition_easing: "out",
+            child: ui.text(value: "")),
+        ui.if(condition: open, child: ui.button(text: "", semantic_label: "关闭对话框", event: close,
+            width: Size.fill, height: Size.fill, bare: true, border_width: 0.0)),
+        ui.if(condition: compact, child: ui.column(width: Size.fill, height: Size.fill, align: Align.center, justify: Justify.center,
+            padding: ui.insets_lr(16.0, 16.0), children: [
+            modal_card(tint: tint, open: open, opacity: opacity, offset_y: offset_y, title: title, detail: detail,
+                accept_label: accept_label, accept: accept, cancel: cancel, compact: true)
+        ])),
+        ui.if(condition: compact == false, child: ui.column(width: Size.fill, height: Size.fill, align: Align.center, justify: Justify.center, children: [
+            modal_card(tint: tint, open: open, opacity: opacity, offset_y: offset_y, title: title, detail: detail,
+                accept_label: accept_label, accept: accept, cancel: cancel, compact: false)
+        ]))
+    ])
+}
+
+pub pure fn action_item(tint: i64, icon: string, title: string, detail: string, action: Event) -> View {
+    return ui.stack(width: Size.fill, height: Size.fixed(58.0), children: [
+        ui.button(hover_highlight: true, text: "", semantic_label: title, event: action, width: Size.fill, height: Size.fill,
+            border_width: 0.0, radius: 16.0, bare: true),
+        ui.row(width: Size.fill, height: Size.fill, gap: 14.0, align: Align.center, padding: ui.insets_lr(8.0, 8.0), children: [
+            data.icon_box(symbol: icon, tone: 0),
+            ui.column(width: Size.fill, gap: 2.0, children: [
+                ui.text(value: title, width: Size.fill, height: Size.fixed(21.0),
+                    style: TextStyle { size: 15.0, weight: FontWeight.medium, color: ui.rgb(r: 255, g: 255, b: 255) }),
+                ui.text(value: detail, width: Size.fill, height: Size.fixed(17.0), hide_empty: detail,
+                    style: TextStyle { size: 12.0, color: ui.rgb(r: 146, g: 157, b: 176) })
+            ])
+        ])
+    ])
+}
+
+pure fn grabber() -> View {
+    return ui.row(width: Size.fill, height: Size.fixed(16.0), justify: Justify.center, children: [
+        ui.box(width: Size.fixed(38.0), height: Size.fixed(5.0), radius: 3.0, border_width: 0.0,
+            background: ui.rgb(r: 184, g: 192, b: 207), child: ui.text(value: ""))
+    ])
+}
+
+pub pure fn sheet(tint: i64, open: bool, backdrop: i64, slide_y: i64, drag_y: i64,
+        title: string, subtitle: string, close: Event, drag: Event, drag_end: Event,
+        children: List<View>) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        ui.box(width: Size.fill, height: Size.fill, border_width: 0.0,
+            background: ui.rgb(r: 5, g: 8, b: 18), opacity: backdrop, transition_ms: 260, transition_easing: "out",
+            child: ui.text(value: "")),
+        ui.if(condition: open, child: ui.button(text: "", semantic_label: "关闭底部面板", event: close,
+            width: Size.fill, height: Size.fill, bare: true, border_width: 0.0)),
+        ui.column(width: Size.fill, height: Size.fill, justify: Justify.end,
+            translate_y: slide_y, transition_ms: 300, transition_easing: "out", children: [
+            ui.box(width: Size.fill, height: Size.auto, radius: 28.0, border_width: 0.0,
+                padding: ui.insets_all(24.0), translate_y: drag_y,
+                backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+                child: ui.column(width: Size.fill, gap: 10.0, children: [
+                    ui.stack(width: Size.fill, height: Size.fixed(78.0), children: [
+                        ui.column(width: Size.fill, height: Size.fill, gap: 8.0, children: [
+                            grabber(),
+                            ui.text(value: title, width: Size.fill, height: Size.fixed(24.0),
+                                style: TextStyle { size: 17.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) }),
+                            ui.text(value: subtitle, width: Size.fill, height: Size.fixed(18.0), hide_empty: subtitle,
+                                style: TextStyle { size: 12.5, color: ui.rgb(r: 146, g: 157, b: 176) })
+                        ]),
+                        ui.button(hover_highlight: true, text: "", semantic_label: "向下拖动关闭", event: drag,
+                            drag_axis: "vertical", drag_steps: 10000, drag_span: 10000, drag_end: drag_end,
+                            width: Size.fill, height: Size.fill, border_width: 0.0, radius: 20.0, bare: true)
+                    ]),
+                    ui.if(condition: open, child: ui.column(width: Size.fill, gap: 2.0, children: children)),
+                    ui.if(condition: open, child: button.sm(label: "取消", action: close, tint: tint))
+                ]))
+        ])
+    ])
+}
+
+pub pure fn action_sheet(tint: i64, open: bool, compact: bool, backdrop: i64, opacity: i64, offset_y: i64,
+        close: Event, entries: List<View>) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        ui.box(width: Size.fill, height: Size.fill, border_width: 0.0,
+            background: ui.rgb(r: 5, g: 8, b: 18), opacity: backdrop, transition_ms: 260, transition_easing: "out",
+            child: ui.text(value: "")),
+        ui.if(condition: open, child: ui.button(text: "", semantic_label: "关闭操作表", event: close,
+            width: Size.fill, height: Size.fill, bare: true, border_width: 0.0)),
+        ui.box(width: Size.fill, height: Size.fill, border_width: 0.0,
+            opacity: opacity, translate_y: offset_y, transition_ms: 300, transition_easing: "out",
+            child: ui.stack(width: Size.fill, height: Size.fill, children: [
+                ui.if(condition: compact == false, child: ui.column(width: Size.fill, height: Size.fill,
+                    align: Align.center, justify: Justify.center, children: [
+                        ui.box(width: Size.fixed(390.0), height: Size.auto, radius: 28.0, border_width: 0.0,
+                            padding: ui.insets_all(12.0),
+                            backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+                            child: ui.column(width: Size.fill, gap: 2.0, children: [
+                                ui.if(condition: open, child: ui.column(width: Size.fill, gap: 2.0, children: entries)),
+                                ui.if(condition: open, child: button.sm(label: "取消", action: close, tint: tint))
+                            ]))
+                    ])),
+                ui.if(condition: compact, child: ui.column(width: Size.fill, height: Size.fill, justify: Justify.end, children: [
+                    ui.box(width: Size.fill, height: Size.auto, radius: 28.0, border_width: 0.0,
+                        padding: ui.insets_all(14.0),
+                        backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+                        child: ui.column(width: Size.fill, gap: 4.0, children: [
+                            grabber(),
+                            ui.if(condition: open, child: ui.column(width: Size.fill, gap: 2.0, children: entries)),
+                            ui.if(condition: open, child: button.sm(label: "取消", action: close, tint: tint))
+                        ]))
+                ]))
+            ]))
+    ])
+}

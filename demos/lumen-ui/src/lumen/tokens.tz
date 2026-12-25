@@ -1,0 +1,66 @@
+// LUMEN UI design tokens (dark liquid-glass, mirroring LUMEN-UI-v3.html).
+// Colors are integer RGB triplets because TZ2402 forbids calling ui.rgb from
+// non-View helpers; components inline ui.rgb with these values.
+
+// Wallpaper / surfaces
+pub const WALL_R: i64 = 16
+pub const WALL_G: i64 = 19
+pub const WALL_B: i64 = 27
+pub const SURFACE_R: i64 = 25
+pub const SURFACE_G: i64 = 30
+pub const SURFACE_B: i64 = 41
+pub const SOLID_R: i64 = 32
+pub const SOLID_G: i64 = 38
+pub const SOLID_B: i64 = 51
+
+// Ink
+pub const INK_R: i64 = 255
+pub const INK_G: i64 = 255
+pub const INK_B: i64 = 255
+pub const INK2_R: i64 = 184
+pub const INK2_G: i64 = 192
+pub const INK2_B: i64 = 207
+pub const INK3_R: i64 = 146
+pub const INK3_G: i64 = 157
+pub const INK3_B: i64 = 176
+
+// Status + accent
+pub const ACCENT_R: i64 = 131
+pub const ACCENT_G: i64 = 169
+pub const ACCENT_B: i64 = 255
+pub const OK_R: i64 = 52
+pub const OK_G: i64 = 211
+pub const OK_B: i64 = 153
+pub const WARN_R: i64 = 251
+pub const WARN_G: i64 = 191
+pub const WARN_B: i64 = 36
+pub const ERR_R: i64 = 248
+pub const ERR_G: i64 = 113
+pub const ERR_B: i64 = 113
+
+// Radii
+pub const R_S: f64 = 12.0
+pub const R_M: f64 = 16.0
+pub const R_L: f64 = 20.0
+pub const R_PILL: f64 = 999.0
+
+// Glass tint words for glass_control: r + g*256 + b*65536 + opacity*16777216
+// opacity is a 0..100 percentage consumed by the lens glass shader.
+pub const TINT_WHITE_10: i64 = 184549375   // 255,255,255 @ 10%
+pub const TINT_WHITE_6: i64 = 117440511    // 255,255,255 @ 6%
+pub const TINT_WHITE_16: i64 = 285212671   // 255,255,255 @ 16%
+pub const TINT_ACCENT_40: i64 = 752893571  // 131,169,255 @ 40%
+pub const TINT_ACCENT_22: i64 = 459538819  // 131,169,255 @ 22%
+pub const TINT_DARK_35: i64 = 588779018    // 10,14,24 @ 35%
+
+pub pure fn clamp_percent(value: i64) -> i64 {
+    if value < 0 { return 0 }
+    if value > 100 { return 100 }
+    return value
+}
+
+pub pure fn clamp01(value: f64) -> f64 {
+    if value < 0.0 { return 0.0 }
+    if value > 1.0 { return 1.0 }
+    return value
+}

@@ -1,0 +1,569 @@
+// Native workbench based on design/pi-workbench.html.
+import workbench_state
+import chat_markdown
+import components.chat_markdown_view
+import workbench_worker
+import workbench_mcp
+import workbench_coach_job
+import workbench_browser_job
+import std.mcp
+import components.workbench_visuals
+import tools.worker
+import std.ui
+import std.text
+import std.mem
+
+
+enum Event {
+    changed(string)
+    compact_view
+    wide_view
+    pick_attachment
+    thinking_level(i64)
+    toggle_thinking_menu
+    close_thinking_menu
+    toggle_thought(i64)
+    toggle_pending_thought
+    remove_attachment
+    primary
+    send
+    session(i64)
+    left
+    right
+    inspector(i64)
+    provider(i64)
+    configure(i64)
+    toggle_mcp
+    edit_model(string)
+    edit_key(string)
+    reveal
+    edit_host(string)
+    edit_port(string)
+    edit_system(string)
+    compact_preview
+    toggle_tool(i64)
+    browser_use
+    edit_coach_task(string)
+    edit_coach_source(string)
+    edit_coach_expected(string)
+    toggle_coach_source
+    coach_start
+    coach_stop
+}
+
+
+pure fn pending_thought_open(state: workbench_state.State) -> bool {
+    if state.thought_mode == 2 { return true }
+    return state.thought_mode == 0 && state.busy != 0 && state.reasoning_active
+}
+
+pure fn has_thought(value: string) -> bool { return text.len(value) > 0 }
+
+
+pure fn deepseek_label(label: string, level: i64, selected: i64) -> string {
+    if selected == level { return "${label}  ✓" }
+    return label
+}
+
+pure fn deepseek_option(label: string, level: i64, selected: i64) -> View {
+    return components.workbench_visuals.inspector_button(caption: deepseek_label(label: label, level: level, selected: selected), action: thinking_level(level), height: 25.0)
+}
+
+pure fn thinking_palette(selected: i64, deepseek: bool, level: i64) -> View {
+    return ui.box(width: Size.fixed(286.0), height: Size.fixed(101.0), padding: ui.insets_all(9.0),
+        outside_event: Event.close_thinking_menu,
+        background: ui.rgb(255, 255, 255), border: ui.rgb(204, 220, 218), border_width: 1.0, radius: 10.0,
+        child: ui.column(width: Size.fill, gap: 5.0, children: [
+            components.workbench_visuals.title("思考强度"),
+            ui.if(condition: deepseek, child: ui.column(width: Size.fill, gap: 5.0, children: [
+                ui.row(width: Size.fill, gap: 5.0, children: [
+                    deepseek_option(label: "关闭", level: 0, selected: level),
+                    deepseek_option(label: "低", level: 1, selected: level)
+                ]),
+                ui.row(width: Size.fill, gap: 5.0, children: [
+                    deepseek_option(label: "高", level: 2, selected: level),
+                    deepseek_option(label: "最高", level: 3, selected: level)
+                ])
+            ])),
+            ui.if(condition: deepseek == false, child: ui.column(width: Size.fill, gap: 5.0, children: [
+                ui.row(width: Size.fill, gap: 5.0, children: [
+                    components.workbench_visuals.thinking_option(mode: 0, selected: selected, action: thinking_level(0)),
+                    components.workbench_visuals.thinking_option(mode: 1, selected: selected, action: thinking_level(1)),
+                    components.workbench_visuals.thinking_option(mode: 2, selected: selected, action: thinking_level(2))
+                ]),
+                ui.row(width: Size.fill, gap: 5.0, children: [
+                    components.workbench_visuals.thinking_option(mode: 3, selected: selected, action: thinking_level(3)),
+                    components.workbench_visuals.thinking_option(mode: 4, selected: selected, action: thinking_level(4)),
+                    components.workbench_visuals.thinking_option(mode: 5, selected: selected, action: thinking_level(5))
+                ])
+            ]))
+        ]))
+}
+
+
+pure fn update(state: workbench_state.State, event: Event) -> workbench_state.State {
+    match event {
+        toggle_thinking_menu => {
+            if (state.local_model == false && state.deepseek == false) || state.busy != 0 { return state }
+            return workbench_state.State { ..state, thinking_menu: state.thinking_menu == false }
+        }
+        close_thinking_menu => {
+            if state.thinking_menu == false { return state }
+            return workbench_state.State { ..state, thinking_menu: false }
+        }
+        toggle_pending_thought => {
+            if state.pending_reply == false { return state }
+            var mode = 2
+            if pending_thought_open(state) { mode = 1 }
+            return workbench_state.State { ..state, thought_mode: mode }
+        }
+        toggle_thought(index) => {
+            let next = workbench_state.toggle_thought(state: state, index: index)
+            return next
+        }
+        thinking_level(level) => {
+            if state.deepseek && state.busy == 0 && level >= 0 && level <= 3 {
+                return workbench_state.State { ..state, deepseek_level: level, thinking_menu: false }
+            }
+            if state.local_model == false || state.busy != 0 || level < 0 || level > 5 { return state }
+            return workbench_state.State { ..state, thinking: level, thinking_menu: false }
+        }
+        compact_view => {
+            if state.compact { return state }
+            return workbench_state.State { ..state, compact: true, wide_left: state.left_visible, wide_right: state.right_visible, left_visible: false, right_visible: false }
+        }
+        wide_view => {
+            if state.compact == false { return state }
+            return workbench_state.State { ..state, compact: false, left_visible: state.wide_left, right_visible: state.wide_right }
+        }
+        left => {
+            if state.compact { return workbench_state.State { ..state, left_visible: state.left_visible == false, right_visible: false } }
+            return workbench_state.State { ..state, left_visible: state.left_visible == false }
+        }
+        right => {
+            if state.compact { return workbench_state.State { ..state, right_visible: state.right_visible == false, left_visible: false } }
+            return workbench_state.State { ..state, right_visible: state.right_visible == false }
+        }
+        session(selector) => {
+            let next = workbench_state.switch_session(state: state, selector: selector)
+            if state.compact { return workbench_state.State { ..next, left_visible: false } }
+            return next
+        }
+
+
+        inspector(tab) => {
+            if tab < 0 || tab > 2 || tab == state.inspector_tab { return state }
+            return workbench_state.State { ..state, inspector_tab: tab, reveal_key: false }
+        }
+        provider(mode) => {
+            if mode == 2 && state.settings_job == 0 {
+                var keep = ""
+                if state.edit_host == "api.deepseek.com" && state.edit_port == "443" { keep = state.edit_key }
+                return workbench_state.State { ..state, browser_mode: false, edit_key: keep, reveal_key: false, edit_local: false, edit_host: "api.deepseek.com", edit_model: "deepseek-flash",
+                    edit_port: "443", settings_note: "填写 API 密钥并保存即可测试" }
+            }
+            if state.settings_job != 0 || (state.edit_local && mode == 0) { return state }
+            if mode == 1 && state.edit_local == false && state.edit_host != "api.deepseek.com" { return state }
+            if mode == 0 { return workbench_state.State { ..state, browser_mode: false, edit_key: "", reveal_key: false, edit_local: true, edit_port: "18775", edit_model: "Qwen4", settings_note: "本机服务 · 127.0.0.1" } }
+            return workbench_state.State { ..state, browser_mode: false, edit_key: "", reveal_key: false, edit_local: false, edit_port: "443", edit_model: "", edit_host: "", settings_note: "填写连接和 API 密钥后保存" }
+        }
+        toggle_mcp => {
+            if state.mcp_available == false || state.mcp_pending || state.busy != 0 || state.picking != 0 { return state }
+            if state.settings_job != 0 && state.settings_job != 5 { return state }
+            return workbench_state.State { ..state, mcp_on: state.mcp_on == false, mcp_pending: true, settings_job: 0, mcp_note: "正在应用 MCP 设置…" }
+        }
+        configure(job) => {
+            if job == 5 && state.mcp_available && (state.mcp_on == false || state.mcp_pending) { return state }
+            if job == 5 && state.settings_job == 5 { return workbench_state.State { ..state, settings_job: 0, settings_note: "已取消 MCP 填写" } }
+            if state.settings_job != 0 { return state }
+            if state.busy != 0 || state.picking != 0 { return workbench_state.State { ..state, settings_note: "请等待当前操作结束" } }
+            return workbench_state.State { ..state, settings_job: job, thinking_menu: false, settings_note: "处理中…" }
+        }
+        edit_model(value) => { return workbench_state.State { ..state, edit_model: value, settings_note: "有未保存的修改" } }
+        reveal => { return workbench_state.State { ..state, reveal_key: true } }
+        edit_key(value) => { return workbench_state.State { ..state, edit_key: value, reveal_key: true, settings_note: "有未保存的修改" } }
+        edit_host(value) => {
+            if value == state.edit_host { return state }
+            return workbench_state.State { ..state, edit_host: value, edit_key: "", reveal_key: false, settings_note: "有未保存的修改" }
+        }
+        edit_port(value) => {
+            if value == state.edit_port { return state }
+            return workbench_state.State { ..state, edit_port: value, edit_key: "", reveal_key: false, settings_note: "有未保存的修改" }
+        }
+        edit_system(value) => { return workbench_state.State { ..state, edit_system: value, settings_note: "有未保存的修改" } }
+        compact_preview => {
+            if state.busy != 0 { return state }
+            return workbench_state.State { ..state, force_compact: true, status: "下一次发送时压缩较早对话，原始消息保留。" }
+        }
+        toggle_tool(index) => {
+            var open = index
+            if state.open_tool == index { open = -1 }
+            return workbench_state.State { ..state, open_tool: open }
+        }
+        browser_use => {
+            if state.busy != 0 || state.picking != 0 { return state }
+            if state.browser_mode == false {
+                var note = "已切换到 ChatGPT 浏览器对话；直接发送消息即可。"
+                if state.browser_enabled == false { note = "未找到 Node 或 Browser MCP；请确认已安装 Browser MCP 扩展。" }
+                return workbench_state.State { ..state, browser_mode: true, response_label: "WEB", status: "ChatGPT 对话", browser_note: note }
+            }
+            return workbench_state.State { ..state, browser_mode: false, response_label: "TZ", status: "READY", browser_note: "已切回模型对话。" }
+        }
+        edit_coach_task(value) => { return workbench_state.State { ..state, coach_task: value, coach_note: "有未保存的修改" } }
+        edit_coach_source(value) => { return workbench_state.State { ..state, coach_source: value, coach_note: "有未保存的修改" } }
+        edit_coach_expected(value) => { return workbench_state.State { ..state, coach_expected: value, coach_note: "有未保存的修改" } }
+        toggle_coach_source => {
+            if state.busy != 0 || state.coach_job != 0 { return state }
+            return workbench_state.State { ..state, coach_use_mcp: state.coach_use_mcp == false, coach_note: "已切换导师来源；请保存浏览器/导师设置。" }
+        }
+        coach_start => {
+            if state.busy != 0 || state.picking != 0 || state.settings_job != 0 || state.coach_job != 0 { return state }
+            if state.coach_task == "" || state.coach_source == "" {
+                return workbench_state.State { ..state, coach_note: "请填写任务文件和导师/方案路径。" }
+            }
+            return workbench_state.State { ..state, coach_job: 1, coach_note: "正在启动导师指导…", coach_output: "" }
+        }
+        coach_stop => {
+            if state.coach_job != 1 { return state }
+            return workbench_state.State { ..state, coach_job: 0, coach_note: "正在停止导师指导…" }
+        }
+        changed(value) => { return workbench_state.State { ..state, draft: value } }
+        pick_attachment => {
+            if state.busy != 0 || state.picking != 0 { return state }
+            return workbench_state.State { ..state, picking: 1 }
+        }
+        remove_attachment => {
+            if state.busy != 0 || state.picking != 0 { return state }
+            return workbench_state.State { ..state, file_name: "", file_label: "", file_content: "", status: "READY" }
+        }
+        send => { if state.settings_job != 0 || state.coach_job != 0 { return state } let next = workbench_state.submit_draft(state) return next }
+        primary => {
+            if state.settings_job != 0 { return state }
+            if state.busy == 0 && state.coach_job != 0 { return state }
+            if state.busy != 0 {
+                var restored = state.draft
+                if restored == "" { restored = state.retry_draft }
+                return workbench_state.State { ..state, draft: restored, active_tool: "", markdown_blocks: chat_markdown.empty(), markdown_tail_kind: 0, markdown_tail_body: "", busy: 0, action: "发送", status: "已停止", response: "已停止等待模型回复。", reply_ok: false }
+            }
+            let next = workbench_state.submit_draft(state) return next
+        }
+    }
+}
+
+pure fn field(label: string, value: string, hint: string, action: Event) -> View {
+    return ui.column(width: Size.fill, gap: 4.0, children: [
+        components.workbench_visuals.muted(label),
+        ui.input(value: value, event: action, placeholder: hint, width: Size.fill, height: Size.fixed(38.0),
+            max_len: 512, padding: ui.insets_all(8.0), radius: 7.0, background: ui.rgb(248, 250, 250),
+            border: ui.rgb(216, 224, 227), border_width: 1.0, focus_border: ui.rgb(11, 133, 118),
+            style: TextStyle { size: 13.0, weight: FontWeight.normal, color: ui.rgb(20, 25, 29) })
+    ])
+}
+
+pure fn connection(state: workbench_state.State) -> View {
+    return ui.column(width: Size.fill, gap: 10.0, children: [
+        ui.row(width: Size.fill, gap: 6.0, children: [
+            components.workbench_visuals.inspector_tab(label: "本机", selected: state.edit_local, action: provider(0)),
+            components.workbench_visuals.inspector_tab(label: "DeepSeek", selected: state.edit_local == false && state.edit_host == "api.deepseek.com", action: provider(2)),
+            components.workbench_visuals.inspector_tab(label: "HTTPS", selected: state.edit_local == false && state.edit_host != "api.deepseek.com", action: provider(1))
+        ]),
+        ui.if(condition: state.edit_local, child: components.workbench_visuals.muted("127.0.0.1  ·  本机推理服务")),
+        field(label: "模型 ID", value: state.edit_model, hint: "服务端提供的模型名称", action: Event.edit_model),
+        ui.if(condition: state.edit_local == false, child: field(label: "主机名", value: state.edit_host, hint: "api.example.com", action: Event.edit_host)),
+        field(label: "端口", value: state.edit_port, hint: "1 – 65535", action: Event.edit_port),
+        field(label: "系统提示词", value: state.edit_system, hint: "可选，例如：用中文简洁回答", action: Event.edit_system),
+        ui.if(condition: state.edit_local == false && (state.edit_key == "" || state.reveal_key), child:
+            field(label: "API 密钥 · 本机明文保存", value: state.edit_key, hint: "输入或粘贴 API 密钥", action: Event.edit_key)),
+        ui.if(condition: state.edit_local == false && state.edit_key != "" && state.reveal_key == false, child:
+            components.workbench_visuals.inspector_button(caption: "API 密钥  ••••••••   查看并编辑", action: Event.reveal, height: 38.0)),
+        ui.row(width: Size.fill, gap: 8.0, children: [
+            components.workbench_visuals.inspector_button(caption: "还原", action: configure(2), height: 40.0),
+            ui.button(text: "保存并应用", event: configure(1), width: Size.fill, height: Size.fixed(40.0),
+                border_width: 0.0, background: ui.rgb(11, 133, 118), radius: 8.0,
+                style: TextStyle { size: 13.0, weight: FontWeight.bold, color: ui.rgb(255, 255, 255) })
+        ]),
+        components.workbench_visuals.inspector_button(caption: "测试连接并获取模型列表", action: configure(4), height: 38.0),
+        ui.text(value: state.settings_note, width: Size.fill, height: Size.auto, style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(11, 105, 95) }),
+        ui.if(condition: state.mcp_available && state.mcp_on == false, child: components.workbench_visuals.inspector_button(caption: "MCP 服务 · 关闭", action: Event.toggle_mcp, height: 34.0)),
+        ui.if(condition: state.mcp_available && state.mcp_on, child: components.workbench_visuals.inspector_button(caption: "MCP 服务 · 开启", action: Event.toggle_mcp, height: 34.0)),
+        ui.if(condition: (state.mcp_available == false || state.mcp_on) && state.settings_job != 5, child: components.workbench_visuals.inspector_button(caption: "允许 MCP 填写一次本机模型", action: configure(5), height: 34.0)),
+        ui.if(condition: state.settings_job == 5, child: components.workbench_visuals.inspector_button(caption: "取消 MCP 填写", action: configure(5), height: 34.0)),
+        ui.if(condition: state.mcp_available, child: ui.text(value: state.mcp_note, width: Size.fill, height: Size.auto, style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(85, 97, 107) }))
+    ])
+}
+
+pure fn budget(sent: i64, cut: i64, pending: bool) -> View {
+    return ui.column(width: Size.fill, gap: 10.0, children: [
+        ui.text(value: components.workbench_visuals.budget_info(sent: sent, cut: cut, pending: pending), width: Size.fill, height: Size.auto, style: TextStyle { size: 13.0, weight: FontWeight.normal, color: ui.rgb(85, 97, 107) }),
+        ui.text(value: "按消息字节预算触发，保留近期完整轮次。原始会话始终可见。", width: Size.fill, height: Size.auto, style: TextStyle { size: 13.0, weight: FontWeight.normal, color: ui.rgb(85, 97, 107) }),
+        components.workbench_visuals.inspector_button(caption: "下次发送前压缩", action: Event.compact_preview, height: 34.0)
+    ])
+}
+
+pure fn session_caption(url: string) -> string { return "会话：${url}" }
+pure fn browser_header_caption(agent: string) -> string { return "浏览器对话 · ${agent}" }
+
+pure fn browser_use_caption(mode: bool) -> string {
+    if mode { return "切回模型对话" }
+    return "切换到 ChatGPT 对话"
+}
+
+pure fn browser_mode_caption(mode: bool, agent: string) -> string {
+    if mode { return "当前：ChatGPT 浏览器对话 · ${agent}" }
+    return "当前：模型对话"
+}
+
+pure fn coach_source_caption(use_mcp: bool) -> string {
+    if use_mcp { return "来源：网页导师（MCP）" }
+    return "来源：本地方案文件"
+}
+
+pure fn browser_ready_caption(enabled: bool) -> string {
+    if enabled { return "Browser MCP 已就绪 · 自动连接" }
+    return "未找到 Node 或 Browser MCP"
+}
+
+pure fn browser_task_caption(task: string) -> string {
+    if task == "" { return "当前会话 ID：发送第一条消息后自动绑定" }
+    return "当前会话 ID：${task}"
+}
+
+pure fn browser_panel(state: workbench_state.State) -> View {
+    return ui.column(width: Size.fill, gap: 10.0, children: [
+        components.workbench_visuals.title("ChatGPT 浏览器"),
+        components.workbench_visuals.muted("全自动：直接连接已安装的 Browser MCP，无需填写路径、端口或令牌。每个会话自动绑定独立对话。"),
+        ui.text(value: browser_ready_caption(state.browser_enabled), width: Size.fill, height: Size.auto,
+            style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(11, 105, 95) }),
+        ui.text(value: browser_mode_caption(state.browser_mode, state.browser_agent), width: Size.fill, height: Size.auto,
+            style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(85, 97, 107) }),
+        components.workbench_visuals.inspector_button(caption: browser_use_caption(state.browser_mode), action: Event.browser_use, height: 38.0),
+        ui.text(value: browser_task_caption(state.browser_task), width: Size.fill, height: Size.auto,
+            style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(85, 97, 107) }),
+        ui.if(condition: state.browser_url != "", child: ui.text(value: session_caption(state.browser_url), width: Size.fill, height: Size.auto, style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(85, 97, 107) })),
+        ui.text(value: state.browser_note, width: Size.fill, height: Size.auto,
+            style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(11, 105, 95) }),
+        ui.if(condition: state.browser_result != "", child: ui.box(width: Size.fill, height: Size.fixed(100.0), padding: ui.insets_all(7.0),
+            background: ui.rgb(248, 250, 250), border: ui.rgb(220, 225, 229), border_width: 1.0, radius: 7.0,
+            child: ui.scroll(width: Size.fill, height: Size.fill, axis: "vertical",
+                child: ui.text(value: state.browser_result, width: Size.fill, height: Size.auto,
+                    style: TextStyle { size: 11.0, weight: FontWeight.normal, color: ui.rgb(38, 53, 61) })))),
+        components.workbench_visuals.rule(),
+        components.workbench_visuals.title("网页导师 / 检查点指导"),
+        components.workbench_visuals.muted("复用同一浏览器配置；只提交任务 JSON 与验收诊断，最多三轮，不自动重发。"),
+        components.workbench_visuals.inspector_button(caption: coach_source_caption(state.coach_use_mcp), action: Event.toggle_coach_source, height: 34.0),
+        field(label: "任务 JSON 文件", value: state.coach_task, hint: "task.json 绝对路径", action: Event.edit_coach_task),
+        field(label: "导师配置或方案文件", value: state.coach_source, hint: "mentor.json 或 plan.json", action: Event.edit_coach_source),
+        field(label: "期望输出文件（可选）", value: state.coach_expected, hint: "expected.txt / expected.json", action: Event.edit_coach_expected),
+        ui.row(width: Size.fill, gap: 6.0, children: [
+            components.workbench_visuals.inspector_button(caption: "开始指导", action: Event.coach_start, height: 34.0),
+            components.workbench_visuals.inspector_button(caption: "停止指导", action: Event.coach_stop, height: 34.0)
+        ]),
+        ui.text(value: state.coach_note, width: Size.fill, height: Size.auto,
+            style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(11, 105, 95) }),
+        ui.if(condition: state.coach_output != "", child: ui.box(width: Size.fill, height: Size.fixed(120.0), padding: ui.insets_all(7.0),
+            background: ui.rgb(248, 250, 250), border: ui.rgb(220, 225, 229), border_width: 1.0, radius: 7.0,
+            child: ui.scroll(width: Size.fill, height: Size.fill, axis: "vertical",
+                child: ui.text(value: state.coach_output, width: Size.fill, height: Size.auto,
+                    style: TextStyle { size: 11.0, weight: FontWeight.normal, color: ui.rgb(38, 53, 61) }))))
+    ])
+}
+
+pure fn view(state: workbench_state.State) -> View {
+    return ui.box(width: Size.fill, height: Size.fill, background: ui.rgb(243, 245, 246), border_width: 0.0,
+        child: ui.column(width: Size.fill, height: Size.fill, gap: 0.0, children: [
+        ui.if(condition: state.compact == false, child: components.workbench_visuals.chrome()),
+        ui.row(width: Size.fill, height: Size.fill, gap: 0.0, split_left_min: 200, split_center_min: 420, split_right_min: 240, split_transition_ms: 200, children: [
+            ui.if(condition: state.left_visible, child: ui.box(width: Size.fixed(250.0), height: Size.fill, padding: ui.insets_all(12.0), background: ui.rgb(255, 255, 255), border: ui.rgb(220, 225, 229), border_width: 1.0, border_edges: BorderEdges { right: true },
+                child: ui.column(width: Size.fill, height: Size.fill, gap: 10.0, children: [
+                    ui.if(condition: state.compact, child: components.workbench_visuals.inspector_button(caption: "返回对话", action: Event.left, height: 44.0)),
+                    ui.row(width: Size.fill, gap: 10.0, align: Align.center, children: [
+                        ui.box(padding: ui.insets_all(8.0), background: ui.rgb(11, 133, 118), border_width: 0.0, radius: 8.0, child: ui.text(value: "π", style: TextStyle { size: 16.0, weight: FontWeight.bold, color: ui.rgb(255, 255, 255) })),
+                        ui.column(gap: 2.0, children: [components.workbench_visuals.title("Pi 工作台"), components.workbench_visuals.muted("个人编程助手")])
+                    ]),
+                    ui.row(width: Size.fill, gap: 6.0, children: [
+                        ui.button(text: "+ 新会话", event: session(100), width: Size.fill, height: Size.fixed(32.0), border_width: 0.0, background: ui.rgb(217, 241, 236), hover_background: ui.rgb(198, 229, 222), radius: 8.0),
+                        ui.button(text: "复制为分支", event: session(101), width: Size.fill, height: Size.fixed(32.0), border_width: 1.0, border: ui.rgb(220, 225, 229), background: ui.rgb(255, 255, 255), hover_background: ui.rgb(236, 239, 241), radius: 8.0)
+                    ]),
+                    components.workbench_visuals.rule(),
+                    components.workbench_visuals.muted("会话 · 本次运行"),
+                    ui.scroll(width: Size.fill, height: Size.fill, axis: "vertical", child: ui.column(width: Size.fill, gap: 4.0, children: [
+                        ui.for(each: "entry", index: "j", max: 12, items: state.sessions, gap: 3.0,
+                            child: ui.button(text: components.workbench_visuals.active_caption(id: j, current: state.current, name: entry.name), event: session(j),
+                                width: Size.fill, height: Size.fixed(33.0), border_width: 0.0,
+                                background: ui.rgb(243, 245, 246), hover_background: ui.rgb(217, 241, 236), radius: 7.0,
+                                style: TextStyle { size: 13.0, weight: FontWeight.normal, color: ui.rgb(20, 25, 29) }))
+                    ])),
+                    components.workbench_visuals.rule(),
+                    components.workbench_visuals.muted("模型路由"),
+                    ui.box(width: Size.fill, background: ui.rgb(236, 239, 241), border_width: 0.0, radius: 8.0, padding: ui.insets_all(9.0),
+                        child: ui.row(width: Size.fill, justify: Justify.space_between, children: [
+                            ui.if(condition: state.browser_mode, child: ui.text(value: state.browser_agent, width: Size.fill, height: Size.fixed(20.0), style: TextStyle { size: 13.0, weight: FontWeight.bold, color: ui.rgb(20, 25, 29) })),
+                            ui.if(condition: state.browser_mode == false, child: ui.text(value: state.active_model, width: Size.fill, height: Size.fixed(20.0), style: TextStyle { size: 13.0, weight: FontWeight.bold, color: ui.rgb(20, 25, 29) }))
+                        ]))
+                ]))),
+            ui.box(width: Size.fill, height: Size.fill, background: ui.rgb(243, 245, 246), border_width: 0.0, child:
+                ui.stack(width: Size.fill, height: Size.fill, align: Align.end, children: [
+                ui.column(width: Size.fill, height: Size.fill, gap: 0.0, children: [
+                ui.box(width: Size.fill, height: Size.fixed(58.0), padding: ui.insets_lr(14.0, 12.0),
+                    background: ui.rgb(255, 255, 255), border: ui.rgb(220, 225, 229), border_width: 1.0, border_edges: BorderEdges { bottom: true },
+                    child: ui.row(width: Size.fill, height: Size.fill, gap: 8.0, align: Align.center, children: [
+                        ui.column(width: Size.fill, gap: 3.0, children: [ui.text(value: state.session_name, width: Size.fill, style: TextStyle { size: 15.0, weight: FontWeight.bold, color: ui.rgb(20, 25, 29) }),
+                            ui.if(condition: state.browser_mode, child: ui.text(value: browser_header_caption(state.browser_agent), width: Size.fill, height: Size.auto, style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(85, 97, 107) })),
+                            ui.if(condition: state.browser_mode == false, child: components.workbench_visuals.muted("本地会话 · 模型对话"))]),
+                        ui.button(text: "会话", semantic_label: "显示或隐藏会话栏", event: Event.left, width: Size.fixed(56.0), height: Size.fixed(40.0), border_width: 0.0, background: ui.rgb(236, 239, 241), radius: 7.0),
+                        ui.button(text: "设置", semantic_label: "模型与上下文设置", event: Event.right, width: Size.fixed(56.0), height: Size.fixed(40.0), border_width: 0.0, background: ui.rgb(236, 239, 241), radius: 7.0),
+                    ])),
+                ui.scroll(width: Size.fill, height: Size.fill, axis: "vertical", follow_end: true, offset: state.scroll_y,
+                    child: ui.column(width: Size.fill, padding: ui.insets_all(18.0), gap: 8.0, children: [
+                        ui.for(each: "m", index: "i", items: state.messages, gap: 8.0,
+                            child: ui.column(width: Size.fill, gap: 0.0, children: [
+                                ui.if(condition: m.is_tool, child: components.workbench_visuals.tool_card(
+                                    heading: m.wire, target: m.reasoning, output: m.body, opened: m.thought_open, action: toggle_thought(i))),
+                                ui.if(condition: m.is_tool == false, child:
+                                    components.workbench_visuals.bubble(body: m.body, marker: components.workbench_visuals.role_label(m.role), content: ui.column(width: Size.fill, gap: 4.0, children: [
+                                    ui.if(condition: has_thought(m.reasoning), child: ui.column(width: Size.fill, gap: 4.0, children: [
+                                        ui.box(width: Size.fixed(110.0), height: Size.fixed(25.0),
+                                            child: components.workbench_visuals.disclosure_button(caption: components.workbench_visuals.thought_caption(open: m.thought_open, running: false),
+                                                action: toggle_thought(i))),
+                                        ui.if(condition: m.thought_open, child: ui.text(value: m.reasoning,
+                                            width: Size.fill, height: Size.auto,
+                                            style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(92, 107, 117) }))
+                                    ])),
+                                    ui.if(condition: list.len(m.markdown_blocks) > 0, child: ui.for(each: "md_hist", items: m.markdown_blocks, gap: 5.0, child: components.chat_markdown_view.block(kind: md_hist.kind, body: md_hist.body))),
+                                    ui.if(condition: list.len(m.markdown_blocks) == 0, child: components.workbench_visuals.body_text(m.body))
+                                ])))
+                            ])),
+                        ui.for(each: "call", index: "k", items: state.tool_trace, gap: 8.0,
+                            child: components.workbench_visuals.tool_card(heading: call.wire, target: call.reasoning,
+                                output: call.body, opened: state.open_tool == k, action: toggle_tool(k))),
+                        ui.if(condition: state.active_tool != "", child:
+                            components.workbench_visuals.bubble(body: "", marker: components.workbench_visuals.role_label("TOOL"),
+                                content: components.workbench_visuals.muted(state.active_tool))),
+                        ui.for(each: "live_slot", items: state.reply_slots, gap: 0.0,
+                            child: components.workbench_visuals.bubble(body: state.response, marker: components.workbench_visuals.role_label(state.response_label), content: ui.column(width: Size.fill, gap: 4.0, children: [
+                                ui.if(condition: state.reasoning != "", child: ui.column(width: Size.fill, gap: 4.0, children: [
+                                    ui.box(width: Size.fixed(110.0), height: Size.fixed(25.0),
+                                        child: components.workbench_visuals.disclosure_button(caption: components.workbench_visuals.thought_caption(open: pending_thought_open(state),
+                                            running: state.busy != 0 && state.reasoning_active),
+                                            action: Event.toggle_pending_thought)),
+                                    ui.if(condition: pending_thought_open(state),
+                                        child: ui.text(value: state.reasoning, width: Size.fill, height: Size.auto,
+                                            style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(92, 107, 117) }))
+                                ])),
+                                ui.if(condition: state.reasoning_active == false || state.busy == 0, child: ui.column(width: Size.fill, gap: 5.0, children: [
+                                    ui.for(each: "md_live", items: state.markdown_blocks, gap: 5.0, child: components.chat_markdown_view.block(kind: md_live.kind, body: md_live.body)),
+                                    ui.if(condition: state.markdown_tail_kind > 0 && state.markdown_tail_body != "", child: components.chat_markdown_view.block(kind: state.markdown_tail_kind, body: state.markdown_tail_body)),
+                                    ui.if(condition: state.markdown_tail_kind == 0 && list.len(state.markdown_blocks) == 0, child: components.workbench_visuals.body_text(state.response))
+                                ])),
+                                ui.if(condition: state.browser_mode && state.browser_url != "", child: ui.text(value: session_caption(state.browser_url), width: Size.fill, height: Size.auto, style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(85, 97, 107) }))
+                            ]))),
+                        ui.if(condition: state.coach_output != "", child:
+                            components.workbench_visuals.bubble(body: state.coach_output, marker: components.workbench_visuals.role_label("导师"),
+                                content: components.workbench_visuals.body_text(state.coach_output)))
+                    ])),
+                ui.box(width: Size.fill, height: Size.auto, padding: ui.insets_all(12.0),
+                    background: ui.rgb(255, 255, 255), border: ui.rgb(220, 225, 229), border_width: 1.0, border_edges: BorderEdges { top: true },
+                    child: ui.column(width: Size.fill, gap: 6.0, children: [
+                        ui.box(width: Size.fill, height: Size.auto, padding: ui.insets_all(7.0),
+                            background: ui.rgb(243, 245, 246), border: ui.rgb(220, 225, 229), border_width: 1.0, radius: 12.0,
+                            child: ui.column(width: Size.fill, gap: 4.0, children: [
+                                ui.textarea(value: state.draft, event: Event.changed, submit: Event.send,
+                                    submit_on_enter: true, grow_max_height: 144,
+                                    width: Size.fill, height: Size.fixed(40.0), padding: ui.insets_all(7.0), max_len: 2000, placeholder: "输入指令…",
+                                    background: ui.rgb(243, 245, 246), border_width: 0.0, radius: 7.0,
+                                    caret_color: ui.rgb(11, 133, 118), placeholder_color: ui.rgb(109, 122, 133),
+                                    style: TextStyle { size: 14.0, weight: FontWeight.normal, color: ui.rgb(20, 25, 29) }),
+                                ui.row(width: Size.fill, height: Size.fixed(34.0), gap: 6.0, align: Align.center, children: [
+                                    ui.if(condition: state.browser_mode == false, child: components.workbench_visuals.composer_icon(caption: "+", action: Event.pick_attachment)),
+                                    ui.text(value: state.file_label, width: Size.fill, height: Size.fixed(34.0),
+                                        style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(38, 53, 61) }),
+                                    ui.if(condition: state.file_label != "", child: ui.box(width: Size.fixed(57.0), height: Size.fixed(25.0),
+                                        child: components.workbench_visuals.inspector_button(caption: "移除", action: Event.remove_attachment, height: 25.0))),
+                                    ui.if(condition: (state.local_model || state.deepseek) && state.browser_mode == false,
+                                        child: components.workbench_visuals.composer_icon(caption: "🤔", action: Event.toggle_thinking_menu)),
+                                    ui.button(text: state.action, event: Event.primary,
+                                        width: Size.fixed(68.0), height: Size.fixed(34.0), border_width: 0.0,
+                                        style: TextStyle { size: 13.0, weight: FontWeight.bold, color: ui.rgb(255, 255, 255) },
+                                        styles: Styles { base: Deco { background: ui.rgb(11, 133, 118), radius: 8.0 },
+                                            hover: Deco { background: ui.rgb(9, 110, 97), radius: 8.0 } })
+                                ])
+                            ]))
+                    ])),
+                ui.box(width: Size.fill, height: Size.fixed(26.0), padding: ui.insets_lr(12.0, 12.0), background: ui.rgb(255, 255, 255),
+                    border: ui.rgb(220, 225, 229), border_width: 1.0, border_edges: BorderEdges { top: true },
+                    child: ui.row(width: Size.fill, height: Size.fill, align: Align.center, justify: Justify.space_between, children: [
+                        ui.text(value: state.status, width: Size.fill, height: Size.fixed(18.0), style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(85, 97, 107) }),
+                        ui.if(condition: state.compact == false, child: components.workbench_visuals.muted("Enter 发送   ·   Shift+Enter 换行")),
+                        ui.if(condition: (state.compact == false || state.status == "READY") && state.browser_mode == false, child: ui.text(value: state.active_model,
+                            width: Size.fixed(150.0), height: Size.fixed(18.0), style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(85, 97, 107) })),
+                        ui.if(condition: (state.compact == false || state.status == "READY") && state.browser_mode, child: ui.text(value: state.browser_agent,
+                            width: Size.fixed(150.0), height: Size.fixed(18.0), style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(85, 97, 107) }))
+                    ]))
+                ]),
+                // Anchor above the toolbar: status 26 + insets 19 + button 34 + gap 6.
+                ui.if(condition: state.thinking_menu, child:
+                    ui.row(width: Size.fill, height: Size.fixed(186.0), align: Align.start, justify: Justify.end,
+                        padding: ui.insets_lr(0.0, 19.0), gap: 0.0, children: [
+                            thinking_palette(selected: state.thinking, deepseek: state.deepseek, level: state.deepseek_level),
+                            ui.if(condition: state.compact == false, child: ui.box(width: Size.fixed(74.0), height: Size.fixed(1.0), child: ui.text(value: "")))
+                        ]))
+            ])),
+            ui.if(condition: state.right_visible, child: ui.box(width: Size.fixed(310.0), height: Size.fill, padding: ui.insets_all(12.0),
+                background: ui.rgb(255, 255, 255), border: ui.rgb(220, 225, 229), border_width: 1.0, border_edges: BorderEdges { left: true },
+                child: ui.column(width: Size.fill, height: Size.fill, gap: 10.0, children: [
+                    ui.if(condition: state.compact, child: components.workbench_visuals.inspector_button(caption: "返回对话", action: Event.right, height: 44.0)),
+                    ui.row(width: Size.fill, gap: 6.0, children: [
+                        components.workbench_visuals.inspector_tab(label: "模型请求", selected: state.inspector_tab == 0, action: inspector(0)),
+                        components.workbench_visuals.inspector_tab(label: "上下文", selected: state.inspector_tab == 1, action: inspector(1)),
+                        components.workbench_visuals.inspector_tab(label: "浏览器", selected: state.inspector_tab == 2, action: inspector(2))
+                    ]),
+                    components.workbench_visuals.rule(),
+                    ui.scroll(width: Size.fill, height: Size.fill, axis: "vertical", child: ui.stack(width: Size.fill, children: [
+                        ui.if(condition: state.inspector_tab == 0, child: connection(state)),
+                        ui.if(condition: state.inspector_tab == 1 && state.local_model, child: budget(sent: text.len(state.request_history), cut: state.context_cut, pending: state.force_compact)),
+                        ui.if(condition: state.inspector_tab == 1 && state.local_model == false, child: components.workbench_visuals.muted("远程模型发送完整会话记录")),
+                        ui.if(condition: state.inspector_tab == 2, child: browser_panel(state))
+                    ]))
+            ])))
+        ])
+    ]))
+}
+
+
+fn configure_model(window: i64, host: string, port: i64, model: string) -> bool {
+    if host != "127.0.0.1" { return false }
+    return workbench_mcp.fill(window: window, model: model, port: port)
+}
+
+fn main() -> i64 {
+    let empty = workbench_state.empty_messages()
+    let reply_slots = list<i64>()
+    let sessions = workbench_state.initial_sessions(empty: empty)
+    if list.len(sessions) != 1 { return 1 }
+    let span = workbench_state.snapshot_size()
+    let snapshot = mem.alloc(size: span, flags: 3)
+    if snapshot == 0 { return 1 }
+    let tool_job = tools.worker.new()
+    if tool_job == 0 { mem.free(addr: snapshot, size: span) return 1 }
+    let coach_job = workbench_coach_job.new()
+    if coach_job == 0 { tools.worker.close(job: tool_job) mem.free(addr: snapshot, size: span) return 1 }
+    let browser_job = workbench_browser_job.new()
+    if browser_job == 0 { workbench_coach_job.close(job: coach_job) tools.worker.close(job: tool_job) mem.free(addr: snapshot, size: span) return 1 }
+    let job = spawn(workbench_worker.run(snapshot: snapshot, tool_job: tool_job, coach_job: coach_job, browser_job: browser_job))
+    ui.app(title: "Pi 工作台 / TZCLI", width: 1180, height: 760, window_mode: WindowMode.custom, resizable: true,
+        compact_width: 980, on_compact: Event.compact_view, on_wide: Event.wide_view,
+        initial_state: workbench_state.State { markdown_blocks: chat_markdown.empty(), markdown_tail_kind: 0, markdown_tail_body: "", sessions: sessions, current: 0, session_name: "新会话 1",
+            messages: empty, draft: "", retry_draft: "", pending_reply: false, reply_slots: reply_slots, file_name: "", file_label: "", file_content: "", picking: 0,
+            status: "READY", busy: 0, serial: 0, response: "", reasoning: "", reasoning_active: false, thought_mode: 0, local_model: false, deepseek: false, deepseek_level: 2, auto_tools: false, thinking: 0, thinking_menu: false, request_history: "", context_summary: "", context_cut: 0, force_compact: false, reply_ok: false, action: "发送", scroll_y: 0,
+            edit_key: "", reveal_key: false, settings_job: 0, edit_local: true, edit_model: "", edit_port: "", edit_host: "", edit_system: "", settings_note: "", active_model: "", mcp_available: false, mcp_on: false, mcp_pending: false, mcp_note: "", history_compacted: false,
+            active_tool: "", tool_trace: empty, open_tool: -1,
+            left_visible: true, right_visible: true, inspector_tab: 0, compact: false, wide_left: true, wide_right: true,
+            browser_enabled: false, browser_mode: false, browser_task: "", browser_url: "", browser_tab: "", browser_agent: "chatgpt.com", browser_note: "", browser_result: "", browser_message: "", response_label: "TZ",
+            coach_task: "", coach_source: "", coach_expected: "", coach_use_mcp: true, coach_job: 0, coach_note: "", coach_output: "" }, update: update, view: view)
+    cancel(job)
+    tools.worker.close(job: tool_job)
+    workbench_coach_job.close(job: coach_job)
+    workbench_browser_job.close(job: browser_job)
+    mem.free(addr: snapshot, size: span)
+    return 0
+}

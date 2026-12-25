@@ -1,0 +1,51 @@
+// LUMEN misc: kbd, accordion, breakpoint rows.
+import std.ui
+import std.text
+import lumen.tokens as tokens
+
+pub pure fn kbd(tint: i64, label: string) -> View {
+    return ui.box(width: Size.auto, height: Size.fixed(28.0), radius: 8.0, border_width: 0.0,
+        padding: ui.insets_lr(9.0, 9.0),
+        backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+        child: ui.row(width: Size.auto, height: Size.fill, align: Align.center, children: [
+            ui.text(value: label, width: Size.auto, height: Size.fill, align: Align.center,
+                style: TextStyle { size: 10.5, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) })
+        ]))
+}
+
+pub pure fn accordion(tint: i64, title: string, expanded: bool, toggle: Event, children: List<View>) -> View {
+    return ui.box(width: Size.fill, radius: 18.0, border_width: 0.0, overflow: "hidden",
+        backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+        child: ui.column(width: Size.fill, gap: 0.0, children: [
+            ui.stack(width: Size.fill, height: Size.fixed(50.0), children: [
+                ui.button(hover_highlight: true, text: "", semantic_label: title, event: toggle, width: Size.fill, height: Size.fill,
+                    border_width: 0.0, radius: 0.0, bare: true),
+                ui.row(width: Size.fill, height: Size.fill, gap: 12.0, align: Align.center,
+                    padding: ui.insets_lr(18.0, 18.0), children: [
+                    ui.text(value: title, width: Size.fill, height: Size.fill, align: Align.start,
+                        style: TextStyle { size: 14.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) }),
+                    ui.if(condition: expanded, child: ui.text(value: "−", width: Size.auto, height: Size.fill, align: Align.center,
+                        style: TextStyle { size: 17.0, color: ui.rgb(r: 131, g: 169, b: 255) })),
+                    ui.if(condition: expanded == false, child: ui.text(value: "+", width: Size.auto, height: Size.fill, align: Align.center,
+                        style: TextStyle { size: 17.0, color: ui.rgb(r: 146, g: 157, b: 176) }))
+                ])
+            ]),
+            ui.if(condition: expanded, child: ui.column(width: Size.fill, gap: 0.0, children: [
+                ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0, background: ui.rgb(r: 44, g: 50, b: 64),
+                    child: ui.text(value: "")),
+                ui.column(width: Size.fill, gap: 8.0, padding: ui.insets_all(18.0), children: children)
+            ]))
+        ]))
+}
+
+pub pure fn breakpoint_row(tint: i64, label: string, detail: string) -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(50.0), radius: 16.0, border_width: 0.0,
+        padding: ui.insets_lr(15.0, 15.0),
+        backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+        child: ui.row(width: Size.fill, height: Size.fill, gap: 10.0, align: Align.center, justify: Justify.space_between, children: [
+            ui.text(value: label, width: Size.auto, height: Size.fill, align: Align.center,
+                style: TextStyle { size: 13.5, color: ui.rgb(r: 255, g: 255, b: 255) }),
+            ui.text(value: detail, width: Size.auto, height: Size.fill, align: Align.center,
+                style: TextStyle { size: 11.0, weight: FontWeight.semibold, color: ui.rgb(r: 146, g: 157, b: 176) })
+        ]))
+}

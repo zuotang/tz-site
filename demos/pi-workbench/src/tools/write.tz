@@ -1,0 +1,41 @@
+// tools_write.tz — in-process `write` tool: create/overwrite/append a file.
+import std.fs
+import std.text
+
+fn cat(a: string, b: string) -> string {
+    return text.concat(a: a, b: b)
+}
+
+// Make one missing parent at a time, matching normal mkdir -p semantics.
+fn ensure_parent(path: string) -> bool {
+    let dir = fs.path_dir(path: path)
+    if dir == "" || dir == "." || fs.exists(path: dir) { return true }
+    if dir == path || ensure_parent(path: dir) == false { return false }
+    match fs.create_dir(path: dir) {
+        ok(v) => { return true }
+        err(e) => { return fs.exists(path: dir) }
+    }
+    return false
+}
+
+pub fn run(path: string, content: string, mode: string) -> string {
+    if text.len(path) == 0 { return "ERROR BAD_INPUT: path required" }
+    if mode != "" && mode != "create" && mode != "overwrite" && mode != "append" {
+        return cat("ERROR BAD_INPUT: unknown mode ", mode)
+    }
+    if ensure_parent(path: path) == false { return "ERROR IO: could not create parent directory" }
+    if mode == "append" {
+        match fs.append_text(path: path, data: content) {
+            ok(n) => { return cat("WRITE_OK bytes=", text.from_i64(v: n)) }
+            err(e) => { return "ERROR IO: append failed" }
+        }
+    }
+    if mode == "create" && fs.exists(path: path) {
+        return "ERROR CONFLICT: target already exists"
+    }
+    match fs.write_bytes(path: path, data: content) {
+        ok(n) => { return cat("WRITE_OK bytes=", text.from_i64(v: n)) }
+        err(e) => { return "ERROR IO: write failed" }
+    }
+    return "ERROR IO: write failed"
+}

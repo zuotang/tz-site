@@ -1,0 +1,82 @@
+// Native, network-free self-check for the skills subsystem.
+// Builds throwaway skill directories under tz_skilltest_tmp/, exercises
+// discovery/advertisement/loading, then removes them. Exit code = failure count.
+import config
+import skills
+import std.fs
+import std.io
+import std.text
+
+fn check(name: string, cond: bool) -> i64 {
+    if cond {
+        io.print_string("ok   ${name}\n")
+        return 0
+    }
+    io.print_string("FAIL ${name}\n")
+    return 1
+}
+
+fn write(path: string, data: string) -> i64 {
+    match fs.write_bytes(path: path, data: data) { ok(n) => { return 1 } err(e) => { return 0 } }
+    return 0
+}
+
+const GREET = "---\nname: greet\ndescription: Greet the user politely with a bundled note.\n---\n\n# Greet\n\nSay hello. Then read the bundled note.\nMARKER-GREET-BODY\n"
+const NONAME = "---\ndescription: Skill without an explicit name falls back to its directory.\n---\n\nbody for fallback\n"
+
+fn main() -> i64 {
+    var fails = 0
+    let root = "tz_skilltest_tmp"
+    let cfg = "skills_dir=tz_skilltest_tmp\n"
+    fs.remove_dir(path: "${root}/greet")
+    fs.remove_dir(path: "${root}/nameless")
+    fs.remove_dir(path: root)
+    fs.create_dir(path: root)
+
+    // named skill with a bundled file
+    fs.create_dir(path: "${root}/greet")
+    fails = fails + check("setup: SKILL.md written", write("${root}/greet/SKILL.md", GREET) == 1)
+    write("${root}/greet/NOTES.md", "bundled note")
+
+    // discovery / advertisement
+    let adv = skills.advertise(cfg: cfg, budget: 1024)
+    fails = fails + check("advertise: lists named skill", text.contains(s: adv, needle: "- greet:") == true)
+    fails = fails + check("advertise: shows description", text.contains(s: adv, needle: "Greet the user politely") == true)
+    fails = fails + check("advertise: does not leak body", text.contains(s: adv, needle: "MARKER-GREET-BODY") == false)
+
+    // loading the full instructions
+    let loaded = skills.load(cfg: cfg, name: "greet")
+    fails = fails + check("load: returns body", text.contains(s: loaded, needle: "MARKER-GREET-BODY") == true)
+    fails = fails + check("load: lists bundled file", text.contains(s: loaded, needle: "NOTES.md") == true)
+    fails = fails + check("load: names the skill", text.contains(s: loaded, needle: "# Skill: greet") == true)
+
+    // error paths
+    fails = fails + check("load: unknown skill -> NOT_FOUND",
+        text.contains(s: skills.load(cfg: cfg, name: "nope"), needle: "ERROR NOT_FOUND") == true)
+    fails = fails + check("load: empty name -> BAD_INPUT",
+        text.contains(s: skills.load(cfg: cfg, name: ""), needle: "ERROR BAD_INPUT") == true)
+    fails = fails + check("advertise: zero budget -> empty", skills.advertise(cfg: cfg, budget: 0) == "")
+
+    // name fallback from the directory when frontmatter omits name:
+    fs.create_dir(path: "${root}/nameless")
+    write("${root}/nameless/SKILL.md", NONAME)
+    let adv2 = skills.advertise(cfg: cfg, budget: 1024)
+    fails = fails + check("advertise: name falls back to directory", text.contains(s: adv2, needle: "- nameless:") == true)
+    fails = fails + check("load: resolves by directory name",
+        text.contains(s: skills.load(cfg: cfg, name: "nameless"), needle: "body for fallback") == true)
+
+    // cleanup
+    fs.remove(path: "${root}/greet/SKILL.md")
+    fs.remove(path: "${root}/greet/NOTES.md")
+    fs.remove(path: "${root}/nameless/SKILL.md")
+    fs.remove_dir(path: "${root}/greet")
+    fs.remove_dir(path: "${root}/nameless")
+    fs.remove_dir(path: root)
+
+    if fails == 0 {
+        io.print_string("skills self-check: ALL PASS\n")
+        return 0
+    }
+    io.print_string("skills self-check: ${fails} FAILED\n")
+    return fails
+}

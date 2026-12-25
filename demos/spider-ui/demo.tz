@@ -1,0 +1,281 @@
+// Mechanical Walker demo — native TZ reproduction of the reference page,
+// using mechanical_spider.tz as an importable plugin component.
+import std.ui
+import std.gfx2d
+import std.text
+import mechanical_spider as spider
+
+struct State {
+    spider: List<f64>,
+    prims: List<i64>,
+    speed: i64,
+    speed_x: i64,
+    running: i64,
+    ambient: List<i64>
+}
+
+enum Event {
+    frame_tick(i64), pointer(i64), attract,
+    wander, follow, silk, debug, speed(i64), theme(i64)
+}
+
+pure fn update(state: State, event: Event) -> State {
+    match event {
+        frame_tick(elapsed) => {
+            var dt_ms = elapsed
+            if dt_ms < 1 { dt_ms = 1 }
+            if dt_ms > 50 { dt_ms = 50 }
+            let w = spider.step(walker: state.spider, dt: f64(dt_ms) / 1000.0)
+            let p = spider.render(walker: w)
+            return State { ..state, spider: w, prims: p }
+        }
+        pointer(p) => {
+            let w = spider.on_move(w: state.spider, packed: p)
+            return State { ..state, spider: w }
+        }
+        attract => {
+            let w = spider.click(w: state.spider)
+            return State { ..state, spider: w }
+        }
+        wander => {
+            let w = spider.set_mode(w: state.spider, mode: 0)
+            return State { ..state, spider: w }
+        }
+        follow => {
+            let w = spider.set_mode(w: state.spider, mode: 1)
+            return State { ..state, spider: w }
+        }
+        silk => {
+            let w = spider.toggle_silk(w: state.spider)
+            return State { ..state, spider: w }
+        }
+        debug => {
+            let w = spider.toggle_debug(w: state.spider)
+            return State { ..state, spider: w }
+        }
+        speed(level) => {
+            let lv = spider.clamp_speed(level: level)
+            let w = spider.set_speed_level(w: state.spider, level: lv)
+            return State { ..state, spider: w, speed: lv, speed_x: spider.speed_offset(level: lv) }
+        }
+        theme(t) => {
+            let w = spider.set_theme(w: state.spider, theme: t)
+            return State { ..state, spider: w }
+        }
+    }
+}
+
+pure fn ambient_light() -> List<i64> {
+    let lights = list<gfx2d.Mark>()
+    list.push(lights, gfx2d.glow(p: gfx2d.point(216,98), radius: 360, color: 2282478, alpha: 61))
+    list.push(lights, gfx2d.glow(p: gfx2d.point(984,722), radius: 320, color: 3900150, alpha: 55))
+    return gfx2d.pack(marks: lights, width: 1200, height: 820)
+}
+
+pure fn glass_card(pad: f64, child: View) -> View {
+    return ui.box(width: Size.fill, height: Size.auto, radius: 16.0, border_width: 1.0,
+        padding: ui.insets_all(pad), background: ui.rgb(r: 13, g: 20, b: 36),
+        border: ui.rgb(r: 32, g: 43, b: 63), child: child)
+}
+
+pure fn stat_card(caption: string, value: string) -> View {
+    return ui.box(width: Size.fixed(273.0), height: Size.fixed(52.0), radius: 12.0, border_width: 1.0,
+        padding: ui.insets_all(10.0), background: ui.rgb(r: 11, g: 18, b: 32),
+        border: ui.rgb(r: 30, g: 41, b: 59),
+        child: ui.column(width: Size.fill, gap: 1.0, children: [
+            ui.text(value: caption, width: Size.fill, height: Size.fixed(12.0),
+                style: TextStyle { size: 9.5, color: ui.rgb(r: 100, g: 116, b: 139) }),
+            ui.text(value: value, width: Size.fill, height: Size.fixed(17.0),
+                style: TextStyle { size: 13.0, weight: FontWeight.medium, color: ui.rgb(r: 255, g: 255, b: 255) })
+        ]))
+}
+
+pure fn tag_chip(label: string) -> View {
+    return ui.box(width: Size.auto, height: Size.fixed(28.0), radius: 8.0, border_width: 1.0,
+        padding: ui.insets_lr(12.0, 12.0), background: ui.rgb(r: 12, g: 19, b: 33),
+        border: ui.rgb(r: 51, g: 65, b: 85),
+        child: ui.row(width: Size.auto, height: Size.fill, align: Align.center, children: [
+            ui.text(value: label, width: Size.auto, height: Size.fixed(16.0), align: Align.center,
+                style: TextStyle { size: 11.0, color: ui.rgb(r: 203, g: 213, b: 225) })
+        ]))
+}
+
+pure fn header(w: List<f64>) -> View {
+    return ui.row(width: Size.fill, height: Size.fixed(30.0), align: Align.center, justify: Justify.space_between, children: [
+        ui.row(width: Size.auto, height: Size.fill, gap: 12.0, align: Align.center, children: [
+            ui.stack(width: Size.fixed(10.0), height: Size.fixed(10.0), align: Align.center, children: [
+                ui.if(condition: spider.theme_of(w: w) == 0, child: ui.box(width: Size.fill, height: Size.fill, radius: 5.0,
+                    border_width: 0.0, background: ui.rgb(r: 34, g: 211, b: 238), child: ui.text(value: ""))),
+                ui.if(condition: spider.theme_of(w: w) == 1, child: ui.box(width: Size.fill, height: Size.fill, radius: 5.0,
+                    border_width: 0.0, background: ui.rgb(r: 52, g: 211, b: 153), child: ui.text(value: ""))),
+                ui.if(condition: spider.theme_of(w: w) == 2, child: ui.box(width: Size.fill, height: Size.fill, radius: 5.0,
+                    border_width: 0.0, background: ui.rgb(r: 251, g: 191, b: 36), child: ui.text(value: "")))
+            ]),
+            ui.text(value: "MECHANICAL WEB CRAWLER / 3-SEGMENT IK DEMO", width: Size.auto, height: Size.fixed(16.0),
+                align: Align.center,
+                style: TextStyle { size: 10.5, weight: FontWeight.semibold, color: ui.rgb(r: 148, g: 163, b: 184) })
+        ]),
+        ui.box(width: Size.auto, height: Size.fixed(28.0), radius: 14.0, border_width: 1.0,
+            padding: ui.insets_lr(12.0, 12.0), background: ui.rgb(r: 15, g: 23, b: 42),
+            border: ui.rgb(r: 35, g: 47, b: 68),
+            child: ui.row(width: Size.auto, height: Size.fill, align: Align.center, children: [
+                ui.text(value: "Click anywhere to attract walker", width: Size.auto, height: Size.fixed(16.0),
+                    align: Align.center,
+                    style: TextStyle { size: 10.5, color: ui.rgb(r: 148, g: 163, b: 184) })
+            ]))
+    ])
+}
+
+pure fn title_block() -> View {
+    return ui.column(width: Size.fill, gap: 0.0, children: [
+        ui.text(value: "Procedural Eight-Legged Kinematics", width: Size.fill, height: Size.fixed(38.0),
+            style: TextStyle { size: 40.0, weight: FontWeight.bold, color: ui.rgb(r: 255, g: 255, b: 255) }),
+        ui.text(value: "Across the DOM", width: Size.fill, height: Size.fixed(38.0),
+            style: TextStyle { size: 40.0, weight: FontWeight.bold, color: ui.rgb(r: 255, g: 255, b: 255) }),
+        ui.box(width: Size.fill, height: Size.fixed(6.0), border_width: 0.0, child: ui.text(value: "")),
+        ui.text(value: "This interactive canvas experiment places an autonomous mechanical walker directly over",
+            width: Size.fill, height: Size.fixed(19.0),
+            style: TextStyle { size: 16.0, color: ui.rgb(r: 148, g: 163, b: 184) }),
+        ui.text(value: "live web typography. Instead of sprites or pre-baked keyframes, every step is calculated",
+            width: Size.fill, height: Size.fixed(19.0),
+            style: TextStyle { size: 16.0, color: ui.rgb(r: 148, g: 163, b: 184) }),
+        ui.text(value: "in real time using a three-segment equal-length inverse kinematics chain.",
+            width: Size.fill, height: Size.fixed(19.0),
+            style: TextStyle { size: 16.0, color: ui.rgb(r: 148, g: 163, b: 184) })
+    ])
+}
+
+pure fn section_legs() -> View {
+    return glass_card(pad: 18.0, child: ui.column(width: Size.fill, gap: 8.0, children: [
+        ui.text(value: "01. Equal-Length Three-Segment Legs", width: Size.fill, height: Size.fixed(24.0),
+            style: TextStyle { size: 18.5, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) }),
+        ui.text(value: "Each of the eight limbs is divided into three rigid links of identical length (38px each): femur, tibia,",
+            width: Size.fill, height: Size.fixed(19.0),
+            style: TextStyle { size: 14.0, color: ui.rgb(r: 203, g: 213, b: 225) }),
+        ui.text(value: "and tarsus. An alternating tripod-inspired gait keeps half the legs anchored to text tokens while the",
+            width: Size.fill, height: Size.fixed(19.0),
+            style: TextStyle { size: 14.0, color: ui.rgb(r: 203, g: 213, b: 225) }),
+        ui.text(value: "remaining group lifts, arcs forward, and locks onto the next available anchor point.",
+            width: Size.fill, height: Size.fixed(19.0),
+            style: TextStyle { size: 14.0, color: ui.rgb(r: 203, g: 213, b: 225) }),
+        ui.box(width: Size.fill, height: Size.fixed(2.0), border_width: 0.0, child: ui.text(value: "")),
+        ui.row(width: Size.fill, height: Size.fixed(52.0), gap: 12.0, align: Align.center, children: [
+            stat_card(caption: "Segments", value: "L1 = L2 = L3 = 54px"),
+            stat_card(caption: "Chassis", value: "54 × 30px Rect"),
+            stat_card(caption: "Leg Glow", value: "Disabled (Clean)")
+        ])
+    ]))
+}
+
+pure fn info_card(title: string, l1: string, l2: string, l3: string, l4: string) -> View {
+    return ui.box(width: Size.fixed(436.0), height: Size.fixed(122.0), radius: 16.0, border_width: 1.0,
+        padding: ui.insets_all(18.0), background: ui.rgb(r: 13, g: 20, b: 36),
+        border: ui.rgb(r: 32, g: 43, b: 63),
+        child: ui.column(width: Size.fill, gap: 0.0, children: [
+            ui.text(value: title, width: Size.fill, height: Size.fixed(20.0),
+                style: TextStyle { size: 17.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) }),
+            ui.box(width: Size.fill, height: Size.fixed(4.0), border_width: 0.0, child: ui.text(value: "")),
+            ui.text(value: l1, width: Size.fill, height: Size.fixed(15.0),
+                style: TextStyle { size: 11.5, color: ui.rgb(r: 203, g: 213, b: 225) }),
+            ui.text(value: l2, width: Size.fill, height: Size.fixed(15.0),
+                style: TextStyle { size: 11.5, color: ui.rgb(r: 203, g: 213, b: 225) }),
+            ui.text(value: l3, width: Size.fill, height: Size.fixed(15.0),
+                style: TextStyle { size: 11.5, color: ui.rgb(r: 203, g: 213, b: 225) }),
+            ui.text(value: l4, width: Size.fill, height: Size.fixed(15.0),
+                style: TextStyle { size: 11.5, color: ui.rgb(r: 203, g: 213, b: 225) })
+        ]))
+}
+
+pure fn section_notes() -> View {
+    return glass_card(pad: 18.0, child: ui.column(width: Size.fill, gap: 8.0, children: [
+        ui.text(value: "04. Reference Notes", width: Size.fill, height: Size.fixed(24.0),
+            style: TextStyle { size: 18.5, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) }),
+        ui.text(value: "A single full-viewport canvas layer floats above the document with pointer-events disabled, allowing normal",
+            width: Size.fill, height: Size.fixed(17.0),
+            style: TextStyle { size: 13.5, color: ui.rgb(r: 203, g: 213, b: 225) }),
+        ui.text(value: "text selection and link clicks to pass straight through while maintaining smooth 60fps animation on",
+            width: Size.fill, height: Size.fixed(17.0),
+            style: TextStyle { size: 13.5, color: ui.rgb(r: 203, g: 213, b: 225) }),
+        ui.text(value: "desktop and mobile viewports.",
+            width: Size.fill, height: Size.fixed(17.0),
+            style: TextStyle { size: 13.5, color: ui.rgb(r: 203, g: 213, b: 225) }),
+        ui.row(width: Size.fill, height: Size.fixed(28.0), gap: 8.0, align: Align.center, children: [
+            tag_chip(label: "#InverseKinematics"),
+            tag_chip(label: "#Canvas2D"),
+            tag_chip(label: "#CreativeCoding"),
+            tag_chip(label: "#MechanicalWalker")
+        ])
+    ]))
+}
+
+pure fn content(w: List<f64>) -> View {
+    return ui.column(width: Size.fill, height: Size.fill, align: Align.center, children: [
+        ui.column(width: Size.fixed(896.0), height: Size.auto, gap: 0.0, children: [
+            ui.box(width: Size.fill, height: Size.fixed(16.0), border_width: 0.0, child: ui.text(value: "")),
+            header(w: w),
+            ui.box(width: Size.fill, height: Size.fixed(16.0), border_width: 0.0, child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0,
+                background: ui.rgb(r: 30, g: 41, b: 59), child: ui.text(value: "")),
+            ui.box(width: Size.fill, height: Size.fixed(18.0), border_width: 0.0, child: ui.text(value: "")),
+            title_block(),
+            ui.box(width: Size.fill, height: Size.fixed(16.0), border_width: 0.0, child: ui.text(value: "")),
+            section_legs(),
+            ui.box(width: Size.fill, height: Size.fixed(16.0), border_width: 0.0, child: ui.text(value: "")),
+            ui.row(width: Size.fill, height: Size.fixed(122.0), gap: 24.0, children: [
+                info_card(title: "02. DOM Anchor Sampling",
+                    l1: "Visible words inside the article are wrapped into lightweight",
+                    l2: "anchor spans. Their bounding rectangles are sampled to build",
+                    l3: "a spatial map of stepping stones so the mechanical walker",
+                    l4: "naturally traverses headlines, paragraphs, and labels."),
+                info_card(title: "03. Tactile Interaction",
+                    l1: "Tap or click anywhere on the page to set a navigation",
+                    l2: "waypoint. Switch between Wander and Follow modes in the",
+                    l3: "bottom-right control panel, toggle the trailing silk line, or",
+                    l4: "inspect the IK target vectors with Debug view.")
+            ]),
+            ui.box(width: Size.fill, height: Size.fixed(14.0), border_width: 0.0, child: ui.text(value: "")),
+            section_notes()
+        ])
+    ])
+}
+
+pure fn view(state: State) -> View {
+    return ui.box(width: Size.fill, height: Size.fill, border_width: 0.0,
+        background: ui.rgb(r: 5, g: 8, b: 16),
+        gradient_color: ui.rgb(r: 9, g: 14, b: 26), gradient_angle: 180.0,
+        child: ui.stack(width: Size.fill, height: Size.fill, children: [
+            gfx2d.layer(data: state.ambient, width: Size.fill, height: Size.fill),
+            content(w: state.spider),
+            spider.overlay(prims: state.prims, click: Event.attract, move: Event.pointer),
+            spider.hud_layer(w: state.spider, speed: state.speed, speed_x: state.speed_x,
+                wander: Event.wander, follow: Event.follow, silk_event: Event.silk, debug_event: Event.debug,
+                speed_event: speed(state.speed), theme_cyan: theme(0), theme_emerald: theme(1), theme_amber: theme(2))
+        ]))
+}
+
+fn main() -> i64 {
+    let anchors = list<i64>()
+    // Text anchors sampled from the visible article word blocks.
+    spider.add_text_block(out: anchors, left: 152, top: 81, right: 840, bottom: 157, step_x: 70, step_y: 38)
+    spider.add_text_block(out: anchors, left: 152, top: 163, right: 1040, bottom: 217, step_x: 62, step_y: 18)
+    spider.add_text_block(out: anchors, left: 170, top: 254, right: 710, bottom: 278, step_x: 64, step_y: 24)
+    spider.add_text_block(out: anchors, left: 170, top: 286, right: 1030, bottom: 343, step_x: 62, step_y: 19)
+    spider.add_text_block(out: anchors, left: 170, top: 455, right: 540, bottom: 475, step_x: 54, step_y: 20)
+    spider.add_text_block(out: anchors, left: 170, top: 479, right: 570, bottom: 539, step_x: 50, step_y: 15)
+    spider.add_text_block(out: anchors, left: 630, top: 455, right: 990, bottom: 475, step_x: 54, step_y: 20)
+    spider.add_text_block(out: anchors, left: 630, top: 479, right: 1030, bottom: 539, step_x: 50, step_y: 15)
+    spider.add_text_block(out: anchors, left: 170, top: 591, right: 700, bottom: 615, step_x: 62, step_y: 24)
+    spider.add_text_block(out: anchors, left: 170, top: 623, right: 850, bottom: 674, step_x: 62, step_y: 17)
+    list.push(anchors, spider.point(x: 237, y: 696))
+    list.push(anchors, spider.point(x: 352, y: 696))
+    list.push(anchors, spider.point(x: 457, y: 696))
+    list.push(anchors, spider.point(x: 587, y: 696))
+    let w = spider.init(width: 1200, height: 820, anchors: anchors)
+    let p = spider.render(walker: w)
+    let ambient = ambient_light()
+    ui.app(title: "Mechanical Walker", width: 1200, height: 820,
+        initial_state: State { spider: w, prims: p, speed: 6, speed_x: spider.speed_offset(level: 6),
+            running: 1, ambient: ambient },
+        update: update, view: view, tick_ms: 16, tick_field: "running", on_tick: Event.frame_tick)
+    return 0
+}

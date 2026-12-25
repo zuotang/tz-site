@@ -1,0 +1,98 @@
+// Native, network-free self-check for workbench_models pure logic.
+// Runs as a real TZ PE: 0 = all checks pass, otherwise the failure count.
+// Oversized struct arguments are bound to local variables first (direct-call ABI).
+import workbench_models
+import std.io
+import std.text
+
+fn check(name: string, cond: bool) -> i64 {
+    if cond {
+        io.print_string("ok   ${name}\n")
+        return 0
+    }
+    io.print_string("FAIL ${name}\n")
+    return 1
+}
+
+fn main() -> i64 {
+    var fails = 0
+    // read()
+    let l0 = workbench_models.read(raw: "")
+    fails = fails + check("read: empty defaults to local Qwen4:18775",
+        l0.local && l0.model == "Qwen4" && l0.port == "18775" && l0.host == "")
+    let r1 = workbench_models.read(raw: "provider=openai\nmodel=gpt\nport=8080\nhost=h.io\nsystem=hi\n")
+    fails = fails + check("read: parses remote fields",
+        r1.local == false && r1.model == "gpt" && r1.port == "8080" && r1.host == "h.io" && r1.system == "hi")
+
+    // validate()
+    let v_ok = workbench_models.Form { local: true, model: "m", port: "1", host: "", system: "" }
+    fails = fails + check("validate: minimal local form is ok", workbench_models.validate(f: v_ok) == "")
+    let v_nomodel = workbench_models.Form { local: true, model: "", port: "1", host: "", system: "" }
+    fails = fails + check("validate: empty model rejected", workbench_models.validate(f: v_nomodel) != "")
+    let v_space = workbench_models.Form { local: true, model: "a b", port: "1", host: "", system: "" }
+    fails = fails + check("validate: model with space rejected", workbench_models.validate(f: v_space) != "")
+    let v_port0 = workbench_models.Form { local: true, model: "m", port: "0", host: "", system: "" }
+    fails = fails + check("validate: port 0 rejected", workbench_models.validate(f: v_port0) != "")
+    let v_portbig = workbench_models.Form { local: true, model: "m", port: "65536", host: "", system: "" }
+    fails = fails + check("validate: port 65536 rejected", workbench_models.validate(f: v_portbig) != "")
+    let v_nothost = workbench_models.Form { local: false, model: "m", port: "443", host: "", system: "" }
+    fails = fails + check("validate: remote without host rejected", workbench_models.validate(f: v_nothost) != "")
+    let v_proto = workbench_models.Form { local: false, model: "m", port: "443", host: "https://x", system: "" }
+    fails = fails + check("validate: host with protocol rejected", workbench_models.validate(f: v_proto) != "")
+    let v_clean = workbench_models.Form { local: false, model: "m", port: "443", host: "api.deepseek.com", system: "" }
+    fails = fails + check("validate: clean remote host accepted", workbench_models.validate(f: v_clean) == "")
+
+    // encode() / settings()
+    let enc_local = workbench_models.Form { local: true, model: "m", port: "1", host: "", system: "" }
+    fails = fails + check("encode: local provider is qwen4_local",
+        text.starts_with(s: workbench_models.encode(f: enc_local), prefix: "provider=qwen4_local"))
+    let enc_remote = workbench_models.Form { local: false, model: "m", port: "443", host: "h", system: "" }
+    fails = fails + check("encode: remote provider is openai",
+        text.starts_with(s: workbench_models.encode(f: enc_remote), prefix: "provider=openai"))
+    fails = fails + check("settings: local drops api_key line",
+        text.contains(s: workbench_models.settings(f: enc_local, key: "sk-x"), needle: "api_key=") == false)
+    fails = fails + check("settings: remote keeps api_key line",
+        text.contains(s: workbench_models.settings(f: enc_remote, key: "sk-x"), needle: "api_key=sk-x"))
+
+    // valid_key()
+    fails = fails + check("valid_key: placeholder rejected", workbench_models.valid_key("sk-REPLACE_ME") == false)
+    fails = fails + check("valid_key: space rejected", workbench_models.valid_key("sk bad") == false)
+    fails = fails + check("valid_key: normal accepted", workbench_models.valid_key("sk-abcdef") == true)
+    fails = fails + check("valid_key: over 255 rejected", workbench_models.valid_key("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") == false)
+
+    // key_for()
+    let kf_local = workbench_models.Form { local: true, model: "m", port: "443", host: "h.io", system: "" }
+    fails = fails + check("key_for: local draft gets no inherited key",
+        workbench_models.key_for(base: "host=h.io\nport=443\napi_key=sk-x\n", f: kf_local) == "")
+    let kf_mismatch = workbench_models.Form { local: false, model: "m", port: "8443", host: "other.io", system: "" }
+    fails = fails + check("key_for: endpoint mismatch gets no key",
+        workbench_models.key_for(base: "host=h.io\nport=443\napi_key=sk-x\n", f: kf_mismatch) == "")
+    let kf_match = workbench_models.Form { local: false, model: "m", port: "443", host: "h.io", system: "" }
+    fails = fails + check("key_for: matching endpoint inherits key",
+        workbench_models.key_for(base: "host=h.io\nport=443\napi_key=sk-x\n", f: kf_match) == "sk-x")
+
+    // is_deepseek()
+    let ds_yes = workbench_models.Form { local: false, model: "deepseek-flash", port: "443", host: "api.deepseek.com", system: "" }
+    fails = fails + check("is_deepseek: deepseek host + model + remote", workbench_models.is_deepseek(f: ds_yes) == true)
+    let ds_local = workbench_models.Form { local: true, model: "deepseek-flash", port: "18775", host: "api.deepseek.com", system: "" }
+    fails = fails + check("is_deepseek: local never deepseek", workbench_models.is_deepseek(f: ds_local) == false)
+    let ds_model = workbench_models.Form { local: false, model: "gpt-4", port: "443", host: "api.deepseek.com", system: "" }
+    fails = fails + check("is_deepseek: wrong model name", workbench_models.is_deepseek(f: ds_model) == false)
+
+    // effort()
+    fails = fails + check("effort: 0 none", workbench_models.effort(level: 0) == "none")
+    fails = fails + check("effort: 1 low", workbench_models.effort(level: 1) == "low")
+    fails = fails + check("effort: 3 max", workbench_models.effort(level: 3) == "max")
+    fails = fails + check("effort: 2 high", workbench_models.effort(level: 2) == "high")
+
+    // load(): missing override falls back to base
+    fails = fails + check("load: missing .workbench returns base",
+        workbench_models.load(base: "provider=openai\nmodel=base\n", path: "tz_no_such_prefix_xyz") == "provider=openai\nmodel=base\n")
+
+    if fails == 0 {
+        io.print_string("workbench_models self-check: ALL PASS\n")
+        return 0
+    }
+    io.print_string("workbench_models self-check: ${fails} FAILED\n")
+    return fails
+}

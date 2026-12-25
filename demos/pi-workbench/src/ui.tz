@@ -1,0 +1,199 @@
+// Native workbench based on design/claude-index.html (offline mock mode).
+import components.rail
+import components.header
+import components.statusbar
+import std.ui
+import std.text
+import std.time
+import std.mem
+
+struct State {
+    seq: i64
+    phase: i64
+    task: string
+    reply: string
+    previous_task: string
+    previous_reply: string
+    draft: string
+    status: string
+    transcript: string
+}
+
+enum Event { changed(string) send stop }
+
+pure fn blank(s: string) -> bool {
+    var at = 0
+    loop {
+        if at >= text.len(s) { return true }
+        let c = text.byte(s, at)
+        if c != 32 && c != 9 && c != 10 && c != 13 { return false }
+        at = at + 1
+    }
+    return true
+}
+
+pure fn append_line(history: string, role: string, body: string) -> string {
+    return text.concat(history, "\n${role}  ${body}")
+}
+
+pure fn update(state: State, event: Event) -> State {
+    match event {
+        changed(value) => { return State { ..state, draft: value } }
+        send => {
+            if state.phase != 0 || blank(state.draft) { return state }
+            let history = append_line(history: state.transcript, role: "YOU", body: state.draft)
+            return State { ..state, seq: state.seq + 1, phase: 1, task: state.draft, reply: "", previous_task: state.task, previous_reply: state.reply, draft: "", status: "WORKING", transcript: history }
+        }
+        stop => {
+            if state.phase == 1 { return State { ..state, phase: 2, status: "STOPPING" } }
+            return state
+        }
+    }
+}
+
+// Re-read the current snapshot after the only yield. The reply only
+// extends published history; it does not rebuild the user's message.
+fn state_text(buffer: i64, field: i64) -> string {
+    let n = mem.read_i64_fast(buffer + field + 8, 8)
+    if n == 0 { return "" }
+    return text.substr(text.from_address(addr: mem.read_i64_fast(buffer + field, 8), len: n), 0, n)
+}
+
+fn worker(buffer: i64) -> i64 {
+    let span = sizeof(State)
+    let sequence = offsetof(State, seq)
+    let phase = offsetof(State, phase)
+    let current = offsetof(State, task)
+    let previous = offsetof(State, previous_task)
+    let previous_reply = offsetof(State, previous_reply)
+    let draft = offsetof(State, draft)
+    let log = offsetof(State, transcript)
+    loop {
+        if ui.state_get_into(out: buffer, cap: span) == span {
+            let active = mem.read_i64_fast(buffer + phase, 8)
+            if active != 0 {
+                let seq = mem.read_i64_fast(buffer + sequence, 8)
+                if active == 1 { time.sleep(ms: 500) }
+                if ui.state_get_into(out: buffer, cap: span) == span {
+                    let latest = mem.read_i64_fast(buffer + phase, 8)
+                    if latest != 0 && mem.read_i64_fast(buffer + sequence, 8) == seq {
+                        let task = state_text(buffer, current)
+                        let prior = state_text(buffer, previous)
+                        let prior_reply = state_text(buffer, previous_reply)
+                        let typed = state_text(buffer, draft)
+                        let history = state_text(buffer, log)
+                        var body = "Mock reply: received your task: ${task}. No files were changed."
+                        if latest == 2 { body = "已停止本次模拟回复。没有访问网络或修改文件。" }
+                        let next = append_line(history: history, role: "TZ", body: body)
+                        ui.state_set(value: State { seq: seq, phase: 0, task: task, reply: body, previous_task: prior, previous_reply: prior_reply, draft: typed, status: "READY", transcript: next })
+                    }
+                }
+            }
+        }
+        time.sleep(ms: 24)
+    }
+    return 0
+}
+
+pure fn card(role: string, body: string) -> View {
+    return ui.row(width: Size.fill, gap: 14.0, align: Align.start, children: [
+        ui.text(value: role, width: Size.fixed(44.0),
+            style: TextStyle { size: 11.0, weight: FontWeight.bold, color: ui.rgb(111, 227, 210) }),
+        ui.box(width: Size.fill, padding: ui.insets_all(10.0), background: ui.rgb(24, 29, 34),
+            border: ui.rgb(38, 45, 52), border_width: 1.0, radius: 10.0,
+            child: ui.text(value: body, width: Size.fill,
+                style: TextStyle { size: 14.0, weight: FontWeight.normal, color: ui.rgb(230, 235, 238) }))
+    ])
+}
+
+pure fn tool_row(kind: string, subject: string, detail: string, duration: string) -> View {
+    return ui.row(width: Size.fill, height: Size.fixed(19.0), gap: 10.0, align: Align.center, children: [
+        ui.text(value: kind, width: Size.fixed(48.0), style: TextStyle { size: 12.0, weight: FontWeight.bold, color: ui.rgb(111, 227, 210) }),
+        ui.text(value: subject, width: Size.fill, style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(230, 235, 238) }),
+        ui.text(value: detail, width: Size.fixed(138.0), style: TextStyle { size: 11.0, weight: FontWeight.normal, color: ui.rgb(154, 166, 175) }),
+        ui.text(value: duration, width: Size.fixed(56.0), style: TextStyle { size: 11.0, weight: FontWeight.normal, color: ui.rgb(154, 166, 175) })
+    ])
+}
+
+pure fn tool_card() -> View {
+    return ui.row(width: Size.fill, gap: 14.0, align: Align.start, children: [
+        ui.column(width: Size.fixed(44.0), gap: 4.0, children: [
+            ui.text(value: "TOOL", style: TextStyle { size: 11.0, weight: FontWeight.bold, color: ui.rgb(154, 166, 175) }),
+            ui.text(value: "示例", style: TextStyle { size: 11.0, weight: FontWeight.normal, color: ui.rgb(110, 122, 132) })
+        ]),
+        ui.box(width: Size.fill, padding: ui.insets_all(8.0), background: ui.rgb(24, 29, 34),
+            border: ui.rgb(38, 45, 52), border_width: 1.0, radius: 8.0,
+            child: ui.column(width: Size.fill, gap: 4.0, children: [
+                tool_row(kind: "read", subject: "internal/session/store.go", detail: "lines 1–220", duration: "38 ms"),
+                tool_row(kind: "search", subject: "Save(", detail: "5 处匹配 · 3 个文件", duration: "64 ms"),
+                tool_row(kind: "edit", subject: "internal/session/store.go", detail: "+42 / −17", duration: "126 ms"),
+                ui.text(value: "示例错误 · write store_test.go：目标文件被占用，写入取消。",
+                    width: Size.fill, style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(242, 119, 122) })
+            ]))
+    ])
+}
+
+pure fn view(state: State) -> View {
+    return ui.column(width: Size.fill, height: Size.fill, gap: 0.0, children: [
+        ui.row(width: Size.fill, height: Size.fill, gap: 0.0, children: [
+            components.rail.view(),
+            ui.column(width: Size.fill, height: Size.fill, gap: 0.0, children: [
+                components.header.view(status: state.status),
+                ui.scroll(width: Size.fill, height: Size.fill,
+                    child: ui.column(width: Size.fill, padding: ui.insets_all(24.0), gap: 8.0, children: [
+                        ui.text(value: "离线示例 / 最近两轮", width: Size.fixed(240.0),
+                            style: TextStyle { size: 11.0, weight: FontWeight.bold, color: ui.rgb(154, 166, 175) }),
+                        card(role: "YOU", body: "把 session store 从整体重写改成追加式写入，现有 API 保持不变。先读一下现状再动手。"),
+                        tool_card(),
+                        card(role: "TZ", body: "设计稿中的建议：改成 JSONL 追加写入，启动时顺序回放。这里只展示流程，不读写项目文件。"),
+                        ui.if(condition: text.len(state.previous_task) > 0, child: card(role: "YOU", body: state.previous_task)),
+                        ui.if(condition: text.len(state.previous_reply) > 0, child: card(role: "TZ", body: state.previous_reply)),
+                        ui.if(condition: text.len(state.task) > 0, child: card(role: "YOU", body: state.task)),
+                        ui.if(condition: text.len(state.reply) > 0, child: card(role: "TZ", body: state.reply))
+                    ])),
+                ui.box(width: Size.fill, height: Size.fixed(140.0), padding: ui.insets_all(16.0),
+                    background: ui.rgb(18, 22, 26), border: ui.rgb(38, 45, 52), border_width: 1.0,
+                    child: ui.column(width: Size.fill, gap: 8.0, children: [
+                        ui.text(value: "命令    ·    Enter 换行    ·    Ctrl+Enter 发送", style: TextStyle { size: 12.0, weight: FontWeight.bold, color: ui.rgb(111, 227, 210) }),
+                        ui.row(width: Size.fill, gap: 10.0, align: Align.end, children: [
+                            ui.box(width: Size.fill, height: Size.fixed(84.0),
+                                child:
+                                ui.textarea(value: state.draft, event: Event.changed, submit: Event.send,
+                                    width: Size.fill, height: Size.fixed(84.0), padding: ui.insets_all(10.0), max_len: 2000, placeholder: "输入指令…",
+                                    background: ui.rgb(12, 15, 17), border_width: 1.0, radius: 10.0,
+                                    caret_color: ui.rgb(111, 227, 210), placeholder_color: ui.rgb(110, 122, 132),
+                                    style: TextStyle { size: 13.0, weight: FontWeight.normal, color: ui.rgb(230, 235, 238) },
+                                    styles: Styles { base: Deco { border: ui.rgb(52, 61, 70), radius: 10.0 },
+                                        focus: Deco { border: ui.rgb(111, 227, 210), radius: 10.0 }, transition: Transition { ms: 140, easing: "ease_out" } })
+                            ),
+                            ui.button(text: "停止", event: Event.stop, width: Size.fixed(72.0), height: Size.fixed(44.0),
+                                style: TextStyle { size: 13.0, weight: FontWeight.normal, color: ui.rgb(154, 166, 175) },
+                                styles: Styles { base: Deco { background: ui.rgb(24, 29, 34), border: ui.rgb(52, 61, 70), radius: 8.0 },
+                                    hover: Deco { background: ui.rgb(32, 38, 44) }, transition: Transition { ms: 140, easing: "ease_out" } }),
+                            ui.button(text: "发送", event: Event.send, width: Size.fixed(88.0), height: Size.fixed(44.0),
+                                style: TextStyle { size: 13.0, weight: FontWeight.bold, color: ui.rgb(10, 18, 16) },
+                                styles: Styles { base: Deco { background: ui.rgb(111, 227, 210), radius: 8.0 },
+                                    hover: Deco { background: ui.rgb(146, 240, 227), radius: 8.0 }, transition: Transition { ms: 140, easing: "ease_out" } })
+                        ])
+                    ]))
+            ])
+        ]),
+        components.statusbar.view(status: state.status)
+    ])
+}
+
+fn main() -> i64 {
+    let span = sizeof(State)
+    let buffer = mem.alloc(size: span, flags: 3)
+    if buffer == 0 { return 1 }
+    let initial = "YOU  把 session store 从整体重写改成追加式写入，现有 API 保持不变。先读一下现状再动手。\nTOOL / MOCK  read  ·  internal/session/store.go  ·  lines 1–220  ·  DEMO\nTZ  设计稿中的建议：改成 JSONL 追加写入，启动时顺序回放。这里只展示流程，不读写项目文件。"
+    let job = spawn(worker(buffer: buffer))
+    ui.app(title: "TZCLI / Mock workbench", width: 1180, height: 760,
+        window_mode: WindowMode.custom, resizable: true,
+        initial_state: State { seq: 0, phase: 0, task: "", reply: "", previous_task: "", previous_reply: "", draft: "", status: "READY",
+            transcript: initial },
+        update: update, view: view)
+    cancel(job)
+    mem.free(addr: buffer, size: span)
+    return 0
+}

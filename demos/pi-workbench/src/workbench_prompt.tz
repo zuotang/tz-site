@@ -1,0 +1,12 @@
+// Local UI requests use the dynamically sized JSON encoder, not openai.set_system.
+// Preserve the configured prompt verbatim; no default AGENTS.md injection.
+import config
+import skills
+import std.text
+
+pub fn system(cfg: string) -> string {
+    let custom = config.get(raw: cfg, key: "system=")
+    let catalog = skills.advertise(cfg: cfg, budget: 1048576)
+    if text.starts_with(s: catalog, prefix: "ERROR") { return catalog }
+    return "${custom}${catalog}"
+}

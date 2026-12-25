@@ -1,0 +1,33 @@
+// Network-free regression: one invalid description must not suppress valid skills.
+import skills
+import workbench_prompt
+import std.fs
+import std.text
+import std.io
+fn main() -> i64 {
+    let root = "build_tmp/skills-warning-selftest"
+    fs.create_dir(path: root)
+    fs.create_dir(path: "${root}/bad")
+    fs.create_dir(path: "${root}/good")
+    let long_desc = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    fs.write_bytes(path: "${root}/bad/SKILL.md", data: "---\nname: bad\ndescription: ${long_desc}\n---\nBad body")
+    fs.write_bytes(path: "${root}/good/SKILL.md", data: "---\nname: good\ndescription: A valid skill.\n---\nGOOD-BODY")
+    let cfg = "skills_dir=${root}\nsystem=KEEP-MY-CUSTOM-PROMPT\n"
+    let actual = workbench_prompt.system(cfg: cfg)
+    var fails = 0
+    if text.starts_with(s: actual, prefix: "KEEP-MY-CUSTOM-PROMPT") == false { fails = fails + 1 }
+    if text.contains(s: actual, needle: "- good: A valid skill.") == false { fails = fails + 1 }
+    if text.contains(s: actual, needle: "- bad:") { fails = fails + 1 }
+    if text.contains(s: actual, needle: "skipped bad/SKILL.md: description exceeds 160 bytes") == false { fails = fails + 1 }
+    if text.contains(s: actual, needle: "GOOD-BODY") { fails = fails + 1 }
+    let loaded = skills.load(cfg: cfg, name: "good")
+    if text.contains(s: loaded, needle: "GOOD-BODY") == false { fails = fails + 1 }
+    io.print_string(actual)
+    io.print_string("\nfailures=${fails}\n")
+    fs.remove(path: "${root}/bad/SKILL.md")
+    fs.remove(path: "${root}/good/SKILL.md")
+    fs.remove_dir(path: "${root}/bad")
+    fs.remove_dir(path: "${root}/good")
+    fs.remove_dir(path: root)
+    return fails
+}

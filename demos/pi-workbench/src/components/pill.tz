@@ -1,0 +1,67 @@
+// components/pill.tz — status capsule shared by the header, the session list and
+// the tool rows. Every variant keeps its colours as literals: the native UI only
+// paints a background/border from a compile-time constant, so a colour passed as
+// a function parameter would be dropped and the capsule would render as bare
+// text.
+import std.ui
+
+pub pure fn ready(text: string) -> View {
+    return ui.box(
+        width: Size.fixed(78.0), height: Size.fixed(22.0), padding: ui.insets_all(6.0),
+        background: ui.rgb(17, 48, 45), border: ui.rgb(31, 77, 71), border_width: 1.0, radius: 12.0,
+        child: ui.row(width: Size.fill, align: Align.center, gap: 6.0, children: [
+            ui.box(width: Size.fixed(7.0), height: Size.fixed(7.0), radius: 4.0,
+                background: ui.rgb(111, 227, 210), border_width: 0.0, child: ui.text(value: " ")),
+            ui.text(value: text, style: TextStyle { size: 11.0, weight: FontWeight.bold, color: ui.rgb(111, 227, 210) })
+        ])
+    )
+}
+
+pub pure fn queued(text: string) -> View {
+    return ui.box(
+        width: Size.fixed(78.0), height: Size.fixed(22.0), padding: ui.insets_all(6.0),
+        background: ui.rgb(46, 39, 19), border: ui.rgb(74, 62, 27), border_width: 1.0, radius: 12.0,
+        child: ui.row(width: Size.fill, align: Align.center, gap: 6.0, children: [
+            ui.box(width: Size.fixed(7.0), height: Size.fixed(7.0), radius: 4.0,
+                background: ui.rgb(242, 196, 107), border_width: 0.0, child: ui.text(value: " ")),
+            ui.text(value: text, style: TextStyle { size: 11.0, weight: FontWeight.bold, color: ui.rgb(242, 196, 107) })
+        ])
+    )
+}
+
+pub pure fn working(text: string) -> View {
+    return ui.box(
+        width: Size.fixed(78.0), height: Size.fixed(22.0), padding: ui.insets_all(6.0),
+        background: ui.rgb(22, 36, 58), border: ui.rgb(37, 63, 99), border_width: 1.0, radius: 12.0,
+        child: ui.row(width: Size.fill, align: Align.center, gap: 6.0, children: [
+            ui.box(width: Size.fixed(7.0), height: Size.fixed(7.0), radius: 4.0,
+                background: ui.rgb(127, 180, 255), border_width: 0.0, child: ui.text(value: " ")),
+            ui.text(value: text, style: TextStyle { size: 11.0, weight: FontWeight.bold, color: ui.rgb(127, 180, 255) })
+        ])
+    )
+}
+
+pub pure fn error(text: string) -> View {
+    return ui.box(
+        width: Size.fixed(78.0), height: Size.fixed(22.0), padding: ui.insets_all(6.0),
+        background: ui.rgb(51, 25, 27), border: ui.rgb(84, 39, 42), border_width: 1.0, radius: 12.0,
+        child: ui.row(width: Size.fill, align: Align.center, gap: 6.0, children: [
+            ui.box(width: Size.fixed(7.0), height: Size.fixed(7.0), radius: 4.0,
+                background: ui.rgb(242, 119, 122), border_width: 0.0, child: ui.text(value: " ")),
+            ui.text(value: text, style: TextStyle { size: 11.0, weight: FontWeight.bold, color: ui.rgb(242, 119, 122) })
+        ])
+    )
+}
+
+// neutral is the quiet capsule used for tool states and counters.
+pub pure fn neutral(text: string) -> View {
+    return ui.box(
+        width: Size.fixed(78.0), height: Size.fixed(22.0), padding: ui.insets_all(6.0),
+        background: ui.rgb(24, 29, 34), border: ui.rgb(52, 61, 70), border_width: 1.0, radius: 12.0,
+        child: ui.row(width: Size.fill, align: Align.center, gap: 6.0, children: [
+            ui.box(width: Size.fixed(7.0), height: Size.fixed(7.0), radius: 4.0,
+                background: ui.rgb(154, 166, 175), border_width: 0.0, child: ui.text(value: " ")),
+            ui.text(value: text, style: TextStyle { size: 11.0, weight: FontWeight.normal, color: ui.rgb(154, 166, 175) })
+        ])
+    )
+}

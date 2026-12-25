@@ -1,0 +1,52 @@
+// Shared length-prefixed conversation frames for both model endpoints.
+import std.json
+import std.openai
+import std.text
+
+pub struct Frame { role: i64 start: i64 finish: i64 }
+
+pub pure fn pack(role: string, body: string) -> string {
+    return "${role}${text.len(body)}\n${body}"
+}
+
+
+pub pure fn read(frames: string, cursor: i64) -> Frame {
+    let size = text.len(frames)
+    if cursor < 0 || cursor >= size { return Frame { role: 0, start: size, finish: size } }
+    let role = text.byte(frames, cursor)
+    var i = cursor + 1
+    var n = 0
+    if role != 85 && role != 65 { return Frame { role: 0, start: size, finish: size } }
+    while i < size && text.byte(frames, i) != 10 {
+        let d = text.byte(frames, i) - 48
+        if d < 0 || d > 9 || n > size { return Frame { role: 0, start: size, finish: size } }
+        n = n * 10 + d
+        i = i + 1
+    }
+    if i >= size || n > size - i - 1 { return Frame { role: 0, start: size, finish: size } }
+    return Frame { role: role, start: i + 1, finish: i + 1 + n }
+}
+
+
+pub fn replay(h: i64, frames: string) -> bool {
+    var cursor = 0
+    let size = text.len(frames)
+    while cursor < size {
+        let f = read(frames: frames, cursor: cursor)
+        if f.role == 0 { return false }
+        var role = "assistant"
+        if f.role == 85 { role = "user" }
+        let fragment = json.enc_new(cap: (f.finish - f.start) * 6 + 48)
+        if fragment == 0 { return false }
+        json.enc_raw(h: fragment, s: "{\"role\":")
+        json.enc_str(h: fragment, s: role)
+        json.enc_raw(h: fragment, s: ",\"content\":")
+        json.enc_str(h: fragment, s: text.substr(frames, f.start, f.finish))
+        json.enc_raw(h: fragment, s: "}")
+        let rc = openai.append_raw(h: h, msg: json.enc_text(h: fragment))
+        json.enc_free(h: fragment)
+        if rc != 0 { return false }
+        cursor = f.finish
+    }
+    return true
+}

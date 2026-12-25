@@ -1,0 +1,140 @@
+// AURA Input family: reusable Input, Textarea, Select, Search and Field.
+// All text-entry visuals route through this module so size, radius, focus
+// border and error outline stay consistent like an antd-style component.
+import std.ui
+import std.text
+import aura.tokens as tokens
+import aura.button as button
+
+// Core boxed input used by Field and other composed controls.
+pub pure fn base(value: string, placeholder: string, height: f64, padding_x: f64, radius: f64,
+        plain: bool, error: bool, disabled: bool, password: bool, numeric: bool,
+        changed: Event, submit: Event) -> View {
+    return ui.stack(width: Size.fill, height: Size.fixed(height), children: [
+        ui.input(value: value, event: changed, submit: submit, placeholder: placeholder,
+            max_len: 200, numeric: numeric, password: password, read_only: disabled, plain: plain,
+            width: Size.fill, height: Size.fixed(height), padding: ui.insets_lr(padding_x, padding_x),
+            border_width: 1.0, radius: radius,
+            caret_color: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)),
+            placeholder_color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)),
+            style: TextStyle { size: 14.0, weight: FontWeight.normal,
+                color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) },
+            styles: Styles {
+                base: Deco { background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+                    border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)), radius: radius },
+                hover: Deco { border: ui.rgb(r: 210, g: 218, b: 232, dark: ui.rgb(r: 46, g: 61, b: 87)) },
+                focus: Deco { background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+                    border: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)), radius: radius },
+                transition: Transition { ms: 180, easing: "ease_out" }
+            }),
+        ui.if(condition: error, child: ui.box(width: Size.fill, height: Size.fill, radius: radius,
+            border_width: 1.5, border: ui.rgb(r: 239, g: 68, b: 68, dark: ui.rgb(r: 248, g: 113, b: 113)),
+            child: ui.text(value: "")))
+    ])
+}
+
+// Default 50px Input component.
+pub pure fn input(value: string, placeholder: string, error: bool, disabled: bool, password: bool,
+        numeric: bool, changed: Event, submit: Event) -> View {
+    return base(value: value, placeholder: placeholder, height: 50.0, padding_x: 16.0, radius: 14.0,
+        plain: false, error: error, disabled: disabled, password: password, numeric: numeric,
+        changed: changed, submit: submit)
+}
+
+pub pure fn textarea(value: string, placeholder: string, disabled: bool, changed: Event) -> View {
+    return ui.textarea(value: value, event: changed, placeholder: placeholder, read_only: disabled,
+        max_len: 2000, width: Size.fill, height: Size.fixed(92.0), padding: ui.insets_all(14.0),
+        border_width: 1.0, radius: 14.0,
+        background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+        border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+        hover_border: ui.rgb(r: 210, g: 218, b: 232, dark: ui.rgb(r: 46, g: 61, b: 87)),
+        focus_border: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)),
+        caret_color: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)),
+        placeholder_color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)),
+        style: TextStyle { size: 14.0, weight: FontWeight.normal,
+            color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) })
+}
+
+// 50px Select trigger with left-aligned value and trailing chevron.
+pub pure fn select(label: string, error: bool, disabled: bool, action: Event) -> View {
+    return ui.stack(width: Size.fill, height: Size.fixed(50.0), children: [
+        ui.button(text: "", semantic_label: label, event: action, width: Size.fill, height: Size.fill,
+            border_width: 1.0, radius: 14.0,
+            styles: Styles {
+                base: Deco { background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+                    border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)), radius: 14.0 },
+                hover: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)),
+                    border: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)) },
+                pressed: Deco { background: ui.rgb(r: 221, g: 234, b: 254, dark: ui.rgb(r: 34, g: 54, b: 89)) },
+                focus: Deco { border: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)) },
+                transition: Transition { ms: 160, easing: "ease_out" }
+            }),
+        ui.row(width: Size.fill, height: Size.fill, padding: ui.insets_lr(16.0, 16.0), align: Align.center, children: [
+            ui.text(value: label, width: Size.fill, height: Size.fixed(20.0),
+                style: TextStyle { size: 14.0, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) }),
+            ui.text(value: "⌄", width: Size.auto, height: Size.fixed(20.0), align: Align.center,
+                style: TextStyle { size: 15.0, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+        ]),
+        ui.if(condition: error, child: ui.box(width: Size.fill, height: Size.fill, radius: 14.0,
+            border_width: 1.5, border: ui.rgb(r: 239, g: 68, b: 68, dark: ui.rgb(r: 248, g: 113, b: 113)),
+            child: ui.text(value: "")))
+    ])
+}
+
+// 46px search input with leading glyph and reusable clear button.
+pub pure fn search(value: string, placeholder: string, changed: Event, submit: Event, clear: Event) -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(46.0), radius: 14.0, border_width: 1.0,
+        background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+        border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+        padding: ui.insets_lr(14.0, 8.0),
+        child: ui.row(width: Size.fill, height: Size.fill, gap: 8.0, align: Align.center, children: [
+            ui.text(value: "⌕", width: Size.auto, height: Size.fixed(22.0), align: Align.center,
+                style: TextStyle { size: 16.0, weight: FontWeight.semibold,
+                    color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) }),
+            ui.input(value: value, event: changed, submit: submit, placeholder: placeholder, max_len: 200,
+                width: Size.fill, height: Size.fill, plain: true, border_width: 0.0,
+                padding: ui.insets_lr(0.0, 0.0), radius: 0.0,
+                caret_color: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)),
+                placeholder_color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)),
+                style: TextStyle { size: 14.0, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) },
+                background: ui.rgba(r: 0, g: 0, b: 0, a: 0)),
+            ui.if(condition: value != "", child: button.icon_clear(description: "清空搜索", action: clear))
+        ]))
+}
+
+// Input + animated floating label + error/hint rows.
+pub pure fn field(label: string, value: string, placeholder: string, hint: string, error: string,
+        has_error: bool, label_y: i64, changed: Event, submit: Event) -> View {
+    return ui.column(width: Size.fill, gap: 4.0, children: [
+        ui.stack(width: Size.fill, height: Size.fixed(50.0), children: [
+            base(value: value, placeholder: "", height: 50.0, padding_x: 16.0, radius: 14.0,
+                plain: false, error: has_error, disabled: false, password: false, numeric: false,
+                changed: changed, submit: submit),
+            ui.box(width: Size.fill, height: Size.fixed(20.0), border_width: 0.0,
+                translate_y: label_y, transition_ms: 180, transition_easing: "out",
+                child: ui.row(width: Size.fill, height: Size.fill, align: Align.center,
+                    padding: ui.insets_lr(16.0, 16.0), children: [
+                        ui.if(condition: label_y < 0 && has_error, child: ui.box(width: Size.auto, height: Size.fixed(16.0),
+                            radius: 4.0, border_width: 0.0, padding: ui.insets_lr(4.0, 4.0),
+                            background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+                            child: ui.text(value: label, width: Size.auto, height: Size.fixed(16.0),
+                                style: TextStyle { size: 11.0, weight: FontWeight.semibold,
+                                    color: ui.rgb(r: 239, g: 68, b: 68, dark: ui.rgb(r: 248, g: 113, b: 113)) }))),
+                        ui.if(condition: label_y < 0 && has_error == false, child: ui.box(width: Size.auto, height: Size.fixed(16.0),
+                            radius: 4.0, border_width: 0.0, padding: ui.insets_lr(4.0, 4.0),
+                            background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+                            child: ui.text(value: label, width: Size.auto, height: Size.fixed(16.0),
+                                style: TextStyle { size: 11.0, weight: FontWeight.semibold,
+                                    color: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)) }))),
+                        ui.if(condition: label_y >= 0, child: ui.text(value: label,
+                            width: Size.auto, height: Size.fixed(20.0),
+                            style: TextStyle { size: 14.0, weight: FontWeight.normal,
+                                color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) }))
+                    ]))
+        ]),
+        ui.text(value: error, width: Size.fill, height: Size.fixed(16.0), hide_empty: error,
+            style: TextStyle { size: 11.0, color: ui.rgb(r: 239, g: 68, b: 68, dark: ui.rgb(r: 248, g: 113, b: 113)) }),
+        ui.text(value: hint, width: Size.fill, height: Size.fixed(16.0), hide_empty: hint,
+            style: TextStyle { size: 11.0, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+    ])
+}

@@ -1,0 +1,101 @@
+import std.ui
+import std.gfx2d
+
+struct State { open: bool, art: List<i64> }
+
+enum Event { none }
+
+pure fn rgb(r: i64, g: i64, b: i64) -> i64 {
+    return r*65536 + g*256 + b
+}
+
+pure fn card_art() -> List<i64> {
+    let marks = list<gfx2d.Mark>()
+    // Card plates
+    list.push(marks, gfx2d.rect(a:gfx2d.point(24,24), b:gfx2d.point(368,200), color:rgb(r:12,g:15,b:22), alpha:255, radius:220, key:0))
+    list.push(marks, gfx2d.rect(a:gfx2d.point(392,24), b:gfx2d.point(736,200), color:rgb(r:15,g:14,b:18), alpha:255, radius:220, key:0))
+    list.push(marks, gfx2d.rect(a:gfx2d.point(24,220), b:gfx2d.point(368,396), color:rgb(r:18,g:15,b:13), alpha:255, radius:220, key:0))
+    list.push(marks, gfx2d.rect(a:gfx2d.point(392,220), b:gfx2d.point(736,396), color:rgb(r:9,g:14,b:11), alpha:255, radius:220, key:0))
+    // Ambient Light
+    list.push(marks, gfx2d.glow(p:gfx2d.point(104,104), radius:80, color:rgb(r:92,g:214,b:235), alpha:190))
+    list.push(marks, gfx2d.glow(p:gfx2d.point(318,156), radius:76, color:rgb(r:74,g:118,b:255), alpha:175))
+    list.push(marks, gfx2d.stroke(a:gfx2d.point(24,24), b:gfx2d.point(368,200), radius:220, width:10, color:rgb(r:170,g:235,b:255), alpha:145))
+    // Full Cabin Bright
+    list.push(marks, gfx2d.glow(p:gfx2d.point(552,76), radius:96, color:rgb(r:255,g:214,b:120), alpha:210))
+    list.push(marks, gfx2d.glow(p:gfx2d.point(568,176), radius:64, color:rgb(r:255,g:190,b:110), alpha:70))
+    list.push(marks, gfx2d.stroke(a:gfx2d.point(392,24), b:gfx2d.point(736,200), radius:220, width:10, color:rgb(r:255,g:232,b:170), alpha:125))
+    // Sound Mode
+    list.push(marks, gfx2d.glow(p:gfx2d.point(108,306), radius:93, color:rgb(r:168,g:112,b:82), alpha:170))
+    list.push(marks, gfx2d.glow(p:gfx2d.point(322,270), radius:72, color:rgb(r:235,g:205,b:165), alpha:135))
+    list.push(marks, gfx2d.arc(a:gfx2d.point(246,258), b:gfx2d.point(350,362), start:210, sweep:120, color:rgb(r:255,g:210,b:160), alpha:80, width:20, key:0))
+    list.push(marks, gfx2d.arc(a:gfx2d.point(226,238), b:gfx2d.point(366,382), start:210, sweep:120, color:rgb(r:255,g:210,b:160), alpha:50, width:16, key:0))
+    list.push(marks, gfx2d.stroke(a:gfx2d.point(24,220), b:gfx2d.point(368,396), radius:220, width:10, color:rgb(r:255,g:224,b:190), alpha:115))
+    // Camping mode
+    list.push(marks, gfx2d.glow(p:gfx2d.point(680,352), radius:86, color:rgb(r:56,g:214,b:128), alpha:165))
+    var i = 0
+    while i < 16 {
+        let x = 414 + i*19
+        let a = 24 + i*5
+        list.push(marks, gfx2d.rect(a:gfx2d.point(x,238), b:gfx2d.point(x+5,378), color:rgb(r:120,g:255,b:170), alpha:a, radius:0, key:0))
+        i = i + 1
+    }
+    list.push(marks, gfx2d.stroke(a:gfx2d.point(392,220), b:gfx2d.point(736,396), radius:220, width:10, color:rgb(r:150,g:250,b:190), alpha:130))
+    // Bottom capsules
+    list.push(marks, gfx2d.rect(a:gfx2d.point(24,416), b:gfx2d.point(190,460), color:rgb(r:20,g:42,b:56), alpha:255, radius:220, key:0))
+    list.push(marks, gfx2d.rect(a:gfx2d.point(206,416), b:gfx2d.point(372,460), color:rgb(r:58,g:44,b:26), alpha:255, radius:220, key:0))
+    list.push(marks, gfx2d.rect(a:gfx2d.point(388,416), b:gfx2d.point(554,460), color:rgb(r:56,g:34,b:34), alpha:255, radius:220, key:0))
+    list.push(marks, gfx2d.rect(a:gfx2d.point(570,416), b:gfx2d.point(736,460), color:rgb(r:22,g:50,b:36), alpha:255, radius:220, key:0))
+    list.push(marks, gfx2d.stroke(a:gfx2d.point(24,416), b:gfx2d.point(190,460), radius:220, width:10, color:rgb(r:150,g:220,b:240), alpha:120))
+    list.push(marks, gfx2d.stroke(a:gfx2d.point(206,416), b:gfx2d.point(372,460), radius:220, width:10, color:rgb(r:245,g:225,b:185), alpha:120))
+    list.push(marks, gfx2d.stroke(a:gfx2d.point(388,416), b:gfx2d.point(554,460), radius:220, width:10, color:rgb(r:245,g:215,b:200), alpha:120))
+    list.push(marks, gfx2d.stroke(a:gfx2d.point(570,416), b:gfx2d.point(736,460), radius:220, width:10, color:rgb(r:190,g:240,b:210), alpha:120))
+    return gfx2d.pack(marks:marks, width:760, height:480)
+}
+
+pure fn update(state: State, event: Event) -> State {
+    match event {
+        none => { return state }
+    }
+}
+
+pure fn label(x: i64, y: i64, w: f64, text: string, size: f64, color: Color) -> View {
+    return ui.box(translate_x:x, translate_y:y, width:Size.fixed(w), height:Size.fixed(30.0), border_width:0.0,
+        child: ui.text(value:text, style:TextStyle { size:size, color:color }))
+}
+
+pure fn center_label(x: i64, y: i64, w: f64, text: string, color: Color) -> View {
+    return ui.box(translate_x:x, translate_y:y, width:Size.fixed(w), height:Size.fixed(44.0), border_width:0.0,
+        child: ui.text(value:text, width:Size.fill, height:Size.fill, align:Align.center, style:TextStyle { size:14.0, color:color }))
+}
+
+pure fn view(state: State) -> View {
+    return ui.box(width:Size.fill, height:Size.fill, background:ui.rgb(r:10,g:12,b:16), border_width:0.0,
+        child: ui.stack(width:Size.fill, height:Size.fill, align:Align.center, children:[
+            ui.box(width:Size.fixed(760.0), height:Size.fixed(480.0), border_width:0.0,
+                child: ui.stack(width:Size.fill, height:Size.fill, children:[
+                    gfx2d.layer(data:state.art, width:Size.fixed(760.0), height:Size.fixed(480.0)),
+                    label(x:44, y:40, w:220.0, text:"Ambient Light", size:19.0, color:ui.rgb(r:244,g:247,b:251)),
+                    label(x:306, y:43, w:42.0, text:"ON", size:13.0, color:ui.rgb(r:112,g:226,b:245)),
+                    label(x:44, y:68, w:250.0, text:"Cyan / violet glow", size:12.0, color:ui.rgb(r:152,g:164,b:180)),
+                    label(x:412, y:40, w:250.0, text:"Full Cabin Bright", size:19.0, color:ui.rgb(r:244,g:247,b:251)),
+                    label(x:674, y:43, w:42.0, text:"ON", size:13.0, color:ui.rgb(r:255,g:224,b:152)),
+                    label(x:412, y:68, w:250.0, text:"Warm top beam + falloff", size:12.0, color:ui.rgb(r:152,g:164,b:180)),
+                    label(x:44, y:236, w:250.0, text:"Sound Mode", size:19.0, color:ui.rgb(r:244,g:247,b:251)),
+                    label(x:306, y:239, w:42.0, text:"ON", size:13.0, color:ui.rgb(r:236,g:202,b:154)),
+                    label(x:44, y:264, w:250.0, text:"Amber lobes + arcs", size:12.0, color:ui.rgb(r:152,g:164,b:180)),
+                    label(x:412, y:236, w:250.0, text:"Camping mode", size:19.0, color:ui.rgb(r:244,g:247,b:251)),
+                    label(x:674, y:239, w:42.0, text:"ON", size:13.0, color:ui.rgb(r:135,g:240,b:176)),
+                    label(x:412, y:264, w:250.0, text:"Striped green glow", size:12.0, color:ui.rgb(r:152,g:164,b:180)),
+                    center_label(x:24, y:416, w:166.0, text:"Ambient", color:ui.rgb(r:220,g:238,b:246)),
+                    center_label(x:206, y:416, w:166.0, text:"Cabin", color:ui.rgb(r:246,g:232,b:208)),
+                    center_label(x:388, y:416, w:166.0, text:"Sound", color:ui.rgb(r:246,g:226,b:216)),
+                    center_label(x:570, y:416, w:166.0, text:"Camping", color:ui.rgb(r:214,g:246,b:226))
+                ]))
+        ]))
+}
+
+fn main() -> i64 {
+    ui.app(title:"TZ Paint Cards (Web)", width:800, height:520,
+        initial_state:State { open:true, art:card_art() }, update:update, view:view)
+    return 0
+}

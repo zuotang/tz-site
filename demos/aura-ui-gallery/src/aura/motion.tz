@@ -1,0 +1,41 @@
+// AURA motion layer: native particle effects driven by an integer trigger.
+// Keep trigger increments in State; zero is idle. All emitters use the
+// existing Native GPU particle system (ui.particles), no timers in View.
+import std.ui
+
+// Four-color activation spark anchored to the last clicked control.
+pub pure fn action_spark(trigger: i64) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        ui.particles(trigger: trigger, mode: "ballistic", count: 7, lifetime_ms: 620,
+            anchor: "activation", x: 9.0, y: 0.0, spread_x: 12.0, spread_y: 6.0,
+            velocity_x: -92.0, velocity_y: -166.0, acceleration_y: 420.0, size: 5.0, end_size: 2.0,
+            spin: 3.0, seed: 873, color: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)),
+            end_color: ui.rgb(r: 139, g: 92, b: 246), alpha: 1.0, end_alpha: 0.0),
+        ui.particles(trigger: trigger, mode: "ballistic", count: 6, lifetime_ms: 680,
+            anchor: "activation", x: 9.0, y: 0.0, spread_x: 12.0, spread_y: 6.0,
+            velocity_x: -36.0, velocity_y: -196.0, acceleration_y: 420.0, size: 5.0, end_size: 2.0,
+            spin: 3.0, seed: 874, color: ui.rgb(r: 16, g: 185, b: 129, dark: ui.rgb(r: 52, g: 211, b: 153)),
+            end_color: ui.rgb(r: 16, g: 185, b: 129, dark: ui.rgb(r: 52, g: 211, b: 153)), alpha: 1.0, end_alpha: 0.0),
+        ui.particles(trigger: trigger, mode: "ballistic", count: 6, lifetime_ms: 660,
+            anchor: "activation", x: 9.0, y: 0.0, spread_x: 12.0, spread_y: 6.0,
+            velocity_x: 28.0, velocity_y: -202.0, acceleration_y: 420.0, size: 5.0, end_size: 2.0,
+            spin: 3.0, seed: 875, color: ui.rgb(r: 245, g: 158, b: 11, dark: ui.rgb(r: 251, g: 191, b: 36)),
+            end_color: ui.rgb(r: 245, g: 158, b: 11, dark: ui.rgb(r: 251, g: 191, b: 36)), alpha: 1.0, end_alpha: 0.0),
+        ui.particles(trigger: trigger, mode: "ballistic", count: 7, lifetime_ms: 700,
+            anchor: "activation", x: 9.0, y: 0.0, spread_x: 12.0, spread_y: 6.0,
+            velocity_x: 95.0, velocity_y: -150.0, acceleration_y: 420.0, size: 5.0, end_size: 2.0,
+            spin: 3.0, seed: 876, color: ui.rgb(r: 139, g: 92, b: 246),
+            end_color: ui.rgb(r: 236, g: 72, b: 153), alpha: 1.0, end_alpha: 0.0)
+    ])
+}
+
+// Central celebratory burst for confirmed modal / sheet actions.
+pub pure fn celebrate(trigger: i64, x: f64, y: f64) -> View {
+    return ui.particles(trigger: trigger, mode: "ballistic", count: 26, lifetime_ms: 760,
+        x: x, y: y, spread_x: 92.0, spread_y: 18.0, velocity_x: 78.0,
+        velocity_y: -136.0, acceleration_y: 280.0, size: 6.0, end_size: 2.0,
+        spin: 2.0, seed: 873,
+        color: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)),
+        end_color: ui.rgb(r: 16, g: 185, b: 129, dark: ui.rgb(r: 52, g: 211, b: 153)),
+        alpha: 1.0, end_alpha: 0.0)
+}

@@ -1,0 +1,63 @@
+// Sidebar distilled from claude-index.html. The other sessions are sample
+// rows, not claimed as live data or interactive commands.
+import std.ui
+
+pub pure fn view() -> View {
+    return ui.box(width: Size.fixed(268.0), height: Size.fill, padding: ui.insets_all(12.0),
+        background: ui.rgb(18, 22, 26), border: ui.rgb(38, 45, 52), border_width: 1.0,
+        child: ui.column(width: Size.fill, height: Size.fill, gap: 14.0, children: [
+            ui.box(width: Size.fill, height: Size.fixed(38.0), window_drag: true,
+                child: ui.row(width: Size.fill, height: Size.fill, gap: 10.0, align: Align.center, children: [
+                    ui.box(width: Size.fixed(32.0), height: Size.fixed(32.0), padding: ui.insets_all(6.0),
+                        background: ui.rgb(111, 227, 210), radius: 8.0,
+                        child: ui.text(value: "TZ", style: TextStyle { size: 14.0, weight: FontWeight.bold, color: ui.rgb(10, 18, 16) })),
+                    ui.column(gap: 2.0, children: [
+                        ui.text(value: "TZCLI", style: TextStyle { size: 16.0, weight: FontWeight.bold, color: ui.rgb(230, 235, 238) }),
+                        muted("AI 编码工作台")
+                    ])
+                ])),
+            ui.column(width: Size.fill, gap: 4.0, children: [
+                muted("工作区"),
+                ui.box(width: Size.fill, padding: ui.insets_all(7.0), background: ui.rgb(17, 48, 45),
+                    border: ui.rgb(31, 77, 71), border_width: 1.0, radius: 8.0,
+                    child: ui.text(value: "▪  会话", style: TextStyle { size: 13.0, weight: FontWeight.bold, color: ui.rgb(111, 227, 210) })),
+                muted("▪  工具调用"),
+                muted("▪  项目文件"),
+                muted("▪  设置")
+            ]),
+            ui.column(width: Size.fill, gap: 5.0, children: [
+                muted("最近会话 · 示例"),
+                ui.box(width: Size.fill, padding: ui.insets_all(8.0), background: ui.rgb(24, 29, 34),
+                    border: ui.rgb(38, 45, 52), border_width: 1.0, radius: 8.0,
+                    child: session(title: "重构 session store：追加式写入", status: "当前 · 本地")),
+                session(title: "修复导出表对齐错误", status: "ERROR · 昨天"),
+                session(title: "为 Repeat 补基准测试", status: "QUEUED · 昨天"),
+                session(title: "整理 README 与示例", status: "READY · 周二")
+            ]),
+            ui.box(width: Size.fill, height: Size.fill, child: ui.text(value: "")),
+            ui.box(width: Size.fill, padding: ui.insets_all(10.0), background: ui.rgb(24, 29, 34),
+                border: ui.rgb(38, 45, 52), border_width: 1.0, radius: 10.0,
+                child: ui.column(width: Size.fill, gap: 6.0, children: [
+                    ui.text(value: "当前会话", style: TextStyle { size: 12.0, weight: FontWeight.bold, color: ui.rgb(230, 235, 238) }),
+                    metric(label: "模型", value: "offline mock"),
+                    metric(label: "工作区", value: "TZCLI"),
+                    metric(label: "实际工具调用", value: "0"),
+                    metric(label: "上下文", value: "未计量")
+                ]))
+        ]))
+}
+
+pure fn muted(value: string) -> View {
+    return ui.text(value: value, style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(154, 166, 175) })
+}
+
+pure fn session(title: string, status: string) -> View {
+    return ui.column(width: Size.fill, gap: 4.0, children: [
+        ui.text(value: title, style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(230, 235, 238) }),
+        muted(status)
+    ])
+}
+
+pure fn metric(label: string, value: string) -> View {
+    return ui.row(width: Size.fill, justify: Justify.space_between, children: [muted(label), muted(value)])
+}

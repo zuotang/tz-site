@@ -1,0 +1,95 @@
+// AURA table: surface wrapper with horizontally scrollable fixed-width cells.
+// Callers compose header/rows with th/td helpers; sorting/paging stay in State.
+import std.ui
+import std.text
+import aura.tokens as tokens
+import aura.data as data
+import aura.status as status
+import aura.button as button
+
+pub pure fn th(label: string, width: f64) -> View {
+    return ui.row(width: Size.fixed(width), height: Size.fill, align: Align.center, children: [
+        ui.text(value: label, width: Size.fill, height: Size.fixed(16.0),
+            style: TextStyle { size: 11.0, weight: FontWeight.semibold,
+                color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+    ])
+}
+
+pub pure fn td(label: string, width: f64) -> View {
+    return ui.row(width: Size.fixed(width), height: Size.fill, align: Align.center, children: [
+        ui.text(value: label, width: Size.fill, height: Size.fixed(20.0),
+            style: TextStyle { size: 13.5, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) })
+    ])
+}
+
+pub pure fn td_mono(label: string, width: f64) -> View {
+    return ui.row(width: Size.fixed(width), height: Size.fill, align: Align.center, children: [
+        ui.text(value: label, width: Size.fill, height: Size.fixed(20.0),
+            style: TextStyle { size: 12.5, color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) })
+    ])
+}
+
+pub pure fn td_num(label: string, width: f64) -> View {
+    return ui.row(width: Size.fixed(width), height: Size.fill, align: Align.center, justify: Justify.end, children: [
+        ui.text(value: label, width: Size.fill, height: Size.fixed(20.0), align: Align.end,
+            style: TextStyle { size: 12.5, color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) })
+    ])
+}
+
+pub pure fn cell_view(width: f64, content: View) -> View {
+    return ui.box(width: Size.fixed(width), height: Size.fill, border_width: 0.0, child: content)
+}
+
+pub pure fn table_header(cells: List<View>) -> View {
+    return ui.column(width: Size.auto, gap: 0.0, children: [
+        ui.row(width: Size.auto, height: Size.fixed(42.0), gap: 6.0, align: Align.center,
+            padding: ui.insets_lr(22.0, 22.0), children: cells),
+        ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0,
+            background: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+            child: ui.text(value: ""))
+    ])
+}
+
+pub pure fn table_row(cells: List<View>) -> View {
+    return ui.row(width: Size.auto, height: Size.fixed(54.0), gap: 6.0, align: Align.center,
+        padding: ui.insets_lr(22.0, 22.0), children: cells)
+}
+
+pub pure fn table(header: View, rows: List<View>, min_width: f64) -> View {
+    // List<View>() is unsupported on windows-x86_64 (TZ3012), so header and
+    // rows are composed with nested columns without allocating a new list.
+    return ui.box(width: Size.fill, radius: tokens.R_L, border_width: 1.0, overflow: "hidden",
+        background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+        border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+        shadow_color: ui.rgb(r: 15, g: 30, b: 60), shadow_opacity: 0.05, shadow_blur: 12.0, shadow_offset_y: 3.0,
+        child: ui.scroll(width: Size.fill, axis: "horizontal", height: Size.auto,
+            child: ui.stack(width: Size.auto, children: [
+                ui.box(width: Size.fixed(min_width), height: Size.fixed(0.0), border_width: 0.0, child: ui.text(value: "")),
+                ui.column(width: Size.fill, gap: 0.0, children: [
+                    header,
+                    ui.column(width: Size.fill, gap: 0.0, children: rows)
+                ])
+            ])))
+}
+
+// Reusable cell recipes for common table columns. Callers compose a row by
+// passing these into table_row, so the gallery never redefines them inline.
+pub pure fn crew_cell(initials: string, tone: i64, name: string, width: f64) -> View {
+    return cell_view(width: width, content: ui.row(width: Size.fill, height: Size.fill, gap: 8.0, align: Align.center, children: [
+        data.avatar(initials: initials, tone: tone),
+        ui.text(value: name, width: Size.fill, height: Size.fixed(20.0),
+            style: TextStyle { size: 13.5, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) })
+    ]))
+}
+
+pub pure fn status_cell(label: string, tone: i64, width: f64) -> View {
+    return cell_view(width: width, content: ui.row(width: Size.fill, height: Size.fill, align: Align.center, children: [
+        status.badge(label: label, tone: tone)
+    ]))
+}
+
+pub pure fn menu_cell(action: Event, width: f64) -> View {
+    return cell_view(width: width, content: ui.row(width: Size.fill, height: Size.fill, align: Align.center, justify: Justify.end, children: [
+        button.ghost_icon_sm(symbol: "⋯", description: "行操作", action: action)
+    ]))
+}

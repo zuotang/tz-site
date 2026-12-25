@@ -1,0 +1,140 @@
+import config
+import std.fs
+import std.encode
+import std.mem
+import std.text
+
+const MAX_ATTACHMENT_BYTES = 8192
+const MAX_IMAGE_BYTES = 524288
+
+pub struct TextAttachment { file_name: string file_label: string file_content: string error: string }
+
+fn fail(message: string) -> TextAttachment {
+    return TextAttachment { file_name: "", file_label: "", file_content: "", error: message }
+}
+
+pure fn plain_utf8(body: string) -> bool {
+    var i = 0
+    let n = text.len(body)
+    while i < n {
+        let c = text.byte(body, i)
+        i = i + 1
+        if c < 128 {
+            if c == 127 || (c < 32 && c != 9 && c != 10 && c != 13) { return false }
+        } else {
+            var left = 0
+            var low = 128
+            var high = 191
+            if c >= 194 && c <= 223 { left = 1 }
+            if c >= 224 && c <= 239 { left = 2 }
+            if c >= 240 && c <= 244 { left = 3 }
+            if left == 0 || left > n - i { return false }
+            if c == 224 { low = 160 }
+            if c == 237 { high = 159 }
+            if c == 240 { low = 144 }
+            if c == 244 { high = 143 }
+            let head = text.byte(body, i)
+            if head < low || head > high { return false }
+            while left > 0 {
+                let tail = text.byte(body, i)
+                if tail < 128 || tail > 191 { return false }
+                i = i + 1
+                left = left - 1
+            }
+        }
+    }
+    return true
+}
+
+fn supported(name: string) -> bool {
+    let s = text.to_lower(s: name)
+    return text.ends_with(s: s, suffix: ".txt") || text.ends_with(s: s, suffix: ".md") ||
+        text.ends_with(s: s, suffix: ".tz") || text.ends_with(s: s, suffix: ".go") ||
+        text.ends_with(s: s, suffix: ".py") || text.ends_with(s: s, suffix: ".js") ||
+        text.ends_with(s: s, suffix: ".ts") || text.ends_with(s: s, suffix: ".json") ||
+        text.ends_with(s: s, suffix: ".csv") || text.ends_with(s: s, suffix: ".rs") ||
+        text.ends_with(s: s, suffix: ".c") || text.ends_with(s: s, suffix: ".h")
+}
+
+pure fn lower_byte(value: i64) -> i64 {
+    if value >= 65 && value <= 90 { return value + 32 }
+    return value
+}
+
+pub pure fn image_path(name: string) -> bool {
+    let n = text.len(name)
+    if n < 5 { return false }
+    let a = lower_byte(value: text.byte(name, n - 3))
+    let b = lower_byte(value: text.byte(name, n - 2))
+    let c = lower_byte(value: text.byte(name, n - 1))
+    if text.byte(name, n - 4) == 46 {
+        return (a == 112 && b == 110 && c == 103) || (a == 106 && b == 112 && c == 103)
+    }
+    return n >= 6 && text.byte(name, n - 5) == 46 && lower_byte(value: text.byte(name, n - 4)) == 106 &&
+        a == 112 && b == 101 && c == 103
+}
+
+fn read_image(path: string, name: string) -> TextAttachment {
+    match fs.read_at(path: path, offset: 0, max: MAX_IMAGE_BYTES + 1) {
+        ok(raw) => {
+            let n = text.len(raw)
+            if n > MAX_IMAGE_BYTES {
+                let bad = fail(message: "图片超过 512 KiB，请先缩小后再发送。")
+                return bad
+            }
+            var mime = ""
+            if n >= 24 && text.byte(raw, 0) == 137 && text.byte(raw, 1) == 80 && text.byte(raw, 2) == 78 && text.byte(raw, 3) == 71 &&
+                text.byte(raw, 4) == 13 && text.byte(raw, 5) == 10 && text.byte(raw, 6) == 26 && text.byte(raw, 7) == 10 { mime = "png" }
+            if n >= 4 && text.byte(raw, 0) == 255 && text.byte(raw, 1) == 216 && text.byte(raw, 2) == 255 { mime = "jpeg" }
+            if mime == "" {
+                let bad = fail(message: "不是有效的 PNG 或 JPEG 文件。")
+                return bad
+            }
+            let b64 = encode.base64(s: raw)
+            if b64 == "" {
+                let bad = fail(message: "图片编码失败。")
+                return bad
+            }
+            let data = "data:image/${mime};base64,${b64}"
+            mem.free(addr: text.addr(b64), size: text.len(b64))
+            return TextAttachment { file_name: name, file_label: "${name} · ${n} B", file_content: data, error: "" }
+        }
+        err(e) => {
+            let bad = fail(message: "无法读取选中的图片。")
+            return bad
+        }
+    }
+    let bad = fail(message: "无法读取选中的图片。")
+    return bad
+}
+
+pub fn load(path: string) -> TextAttachment {
+    let dir = config.dir_of(path: path)
+    let name = text.substr(path, text.len(dir), text.len(path))
+    if image_path(name: name) { let picture = read_image(path: path, name: name) return picture }
+    if supported(name: name) == false {
+        let bad = fail(message: "暂只支持 UTF-8 文本、Markdown 和常见源码。")
+        return bad
+    }
+    match fs.read_at(path: path, offset: 0, max: MAX_ATTACHMENT_BYTES + 1) {
+        ok(raw) => {
+            if text.len(raw) > MAX_ATTACHMENT_BYTES {
+                let big = fail(message: "附件超过 8 KiB，没有加入待发送。")
+                return big
+            }
+            var body = raw
+            if text.len(raw) >= 3 && text.byte(raw, 0) == 239 && text.byte(raw, 1) == 187 && text.byte(raw, 2) == 191 {
+                body = text.substr(raw, 3, text.len(raw))
+            }
+            if text.len(body) == 0 || plain_utf8(body: body) == false {
+                let binary = fail(message: "附件不是非空的 UTF-8 文本。")
+                return binary
+            }
+            return TextAttachment { file_name: name, file_label: "${name} · ${text.len(raw)} B", file_content: body, error: "" }
+        }
+        err(e) => {
+            let unreadable = fail(message: "无法读取选中的文件。")
+            return unreadable
+        }
+    }
+}

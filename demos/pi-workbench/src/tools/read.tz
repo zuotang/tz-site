@@ -1,0 +1,66 @@
+// Read text by line without allocating a separate string for every file line.
+import std.fs
+import std.text
+
+const MAX_BYTES = 2097152
+
+pub fn run(path: string, start: i64, max_lines: i64, cap: i64) -> string {
+    var size = 0
+    match fs.size(path: path) {
+        ok(n) => { size = n }
+        err(e) => { return "ERROR IO: cannot open file: ${path}" }
+    }
+    if size == 0 { return "[Empty file] ${path}" }
+    if size > MAX_BYTES { return "ERROR TOO_LARGE: ${size} bytes; read supports files up to 2 MiB." }
+    var raw = ""
+    match fs.read_at(path: path, offset: 0, max: size) {
+        ok(value) => { raw = value }
+        err(e) => { return "ERROR IO: read failed" }
+    }
+    let n = text.len(raw)
+    if n == 0 { return "[Empty file] ${path}" }
+    if text.byte(raw, 0) == 0 { return "ERROR BAD_INPUT: not a UTF-8 text file." }
+    var s = start
+    if s < 1 { s = 1 }
+    var limit = max_lines
+    if limit < 1 { limit = 200 }
+    if limit > 2000 { limit = 2000 }
+    var i = 0
+    var line = 1
+    let out = list<string>()
+    var used = 0
+    var shown = 0
+    while i < n && shown < limit {
+        var j = i
+        while j < n && text.byte(raw, j) != 10 {
+            if text.byte(raw, j) == 0 { return "ERROR BAD_INPUT: not a UTF-8 text file." }
+            j = j + 1
+        }
+        if line >= s {
+            var end = j
+            if end > i && text.byte(raw, end - 1) == 13 { end = end - 1 }
+            let prefix = "${line}\t"
+            let room = cap - 96 - used - text.len(prefix)
+            if end - i > room {
+                if shown > 0 { break }
+                end = i + room - 24
+                while end > i && text.byte(raw, end) >= 128 && text.byte(raw, end) < 192 {
+                    end = end - 1
+                }
+                let piece = text.substr(raw, i, end)
+                list.push(out, "${prefix}${piece} [line clipped]")
+                used = cap
+            } else {
+                let piece = text.substr(raw, i, end)
+                list.push(out, "${prefix}${piece}")
+                used = used + text.len(prefix) + end - i + 1
+            }
+            shown = shown + 1
+        }
+        i = j + 1
+        line = line + 1
+    }
+    if shown == 0 { return "ERROR BAD_INPUT: offset beyond end of file." }
+    if i < n { list.push(out, "[More lines: read again with offset=${line}]") }
+    return text.join(out, "\n")
+}

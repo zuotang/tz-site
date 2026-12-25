@@ -1,0 +1,111 @@
+// tools_edit.tz — in-process `edit` tool: exact substring replacement.
+import std.fs
+import std.text
+
+const MAX_BYTES = 2097152
+
+fn cat(a: string, b: string) -> string {
+    return text.concat(a: a, b: b)
+}
+
+fn load(path: string) -> string {
+    let r = fs.read_bytes(path: path)
+    match r {
+        ok(t) => { return t }
+        err(e) => { return "" }
+    }
+    return ""
+}
+
+// find_from returns the byte index of needle in s at/after pos, or -1.
+fn find_from(s: string, needle: string, pos: i64) -> i64 {
+    let n = text.len(s)
+    let m = text.len(needle)
+    if m <= 0 { return 0 - 1 }
+    var p = pos
+    loop {
+        if p + m > n { break }
+        var k = 0
+        var ok = 1
+        loop {
+            if k >= m { break }
+            if text.byte(s, p + k) != text.byte(needle, k) {
+                ok = 0
+                break
+            }
+            k = k + 1
+        }
+        if ok == 1 { return p }
+        p = p + 1
+    }
+    return 0 - 1
+}
+
+// Match model-supplied LF blocks in CRLF files without rewriting the
+// whole file or changing line endings of regions outside the edit.
+fn windows_lines(s: string) -> string {
+    let chunks = list<string>()
+    var begin = 0
+    var i = 0
+    while i < text.len(s) {
+        if text.byte(s, i) == 10 && (i == 0 || text.byte(s, i - 1) != 13) {
+            list.push(chunks, text.substr(s, begin, i))
+            list.push(chunks, "\r")
+            begin = i
+        }
+        i = i + 1
+    }
+    list.push(chunks, text.substr(s, begin, text.len(s)))
+    return text.join(chunks, "")
+}
+
+pub fn run(path: string, old: string, new: string, replace_all: i64) -> string {
+    if text.len(path) == 0 { return "ERROR BAD_INPUT: path required" }
+    if text.len(old) == 0 { return "ERROR BAD_INPUT: old required" }
+    if fs.exists(path: path) == false { return cat("ERROR NOT_FOUND: ", path) }
+    match fs.size(path: path) {
+        ok(n) => {
+            if n > MAX_BYTES { return cat("ERROR TOO_LARGE: file bytes ", text.from_i64(v: n)) }
+        }
+        err(e) => { return "ERROR IS_DIRECTORY: not a regular file" }
+    }
+    let raw = load(path: path)
+    if text.len(raw) == 0 { return "ERROR IO: read failed" }
+    var before = old
+    var after = new
+    if text.contains(s: raw, needle: "\r\n") && text.contains(s: old, needle: "\r\n") == false {
+        if find_from(s: raw, needle: old, pos: 0) < 0 { before = windows_lines(s: old) }
+        // Use CRLF for inserted line breaks only for files whose first line uses it.
+        let first = text.index_of(raw, "\n")
+        if first > 0 && text.byte(raw, first - 1) == 13 { after = windows_lines(s: new) }
+    }
+    var count = 0
+    var scan = find_from(s: raw, needle: before, pos: 0)
+    loop {
+        if scan < 0 { break }
+        count = count + 1
+        scan = find_from(s: raw, needle: before, pos: scan + text.len(before))
+    }
+    if count == 0 { return "ERROR NO_MATCH: pattern not found" }
+    if count > 1 && replace_all == 0 { return "ERROR CONFLICT: pattern matches more than once" }
+    let pieces = list<string>()
+    var pos = 0
+    var left = count
+    if replace_all == 0 { left = 1 }
+    loop {
+        if left <= 0 { break }
+        let at = find_from(s: raw, needle: before, pos: pos)
+        if at < 0 { break }
+        list.push(pieces, text.substr(raw, pos, at))
+        list.push(pieces, after)
+        pos = at + text.len(before)
+        left = left - 1
+    }
+    list.push(pieces, text.substr(raw, pos, text.len(raw)))
+    let out = text.join(pieces, "")
+    match fs.write_bytes(path: path, data: out) {
+        ok(n) => { return cat(cat("EDIT_OK replaced=", text.from_i64(v: count)), cat(" bytes=", text.from_i64(v: n))) }
+        err(e) => { return "ERROR IO: write failed" }
+    }
+    return "ERROR IO: write failed"
+}

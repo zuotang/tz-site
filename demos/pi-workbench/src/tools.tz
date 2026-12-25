@@ -1,0 +1,163 @@
+// tools.tz — the UI-safe tool layer (read/write/edit/search).
+//
+// These modules use only non-blocking fs calls (fs.read_bytes/write_bytes/size/
+// list_dir/exists/create_dir), so they run inside the std.ui engine coroutine.
+// bash lives in tools/shell.tz because its pipe reads are blocking (console CLI
+// only).
+import config
+import std.json
+import std.text
+import tools.edit
+import tools.read
+import tools.search
+import tools.write
+import skills
+
+// schema is the UI-safe tools array (bash omitted).
+pub fn schema() -> string {
+    return "[{\"type\":\"function\",\"function\":{\"name\":\"read\",\"description\":\"Read numbered UTF-8 text lines. Continue using the next offset shown in the result.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"Path relative to the working directory, or an absolute path.\"},\"offset\":{\"type\":\"integer\",\"description\":\"1-based starting line.\"},\"limit\":{\"type\":\"integer\",\"description\":\"Maximum lines.\"}},\"required\":[\"path\"]}}},{\"type\":\"function\",\"function\":{\"name\":\"write\",\"description\":\"Create or replace a file, creating parent directories as needed. Optional mode: create, overwrite, append.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"Path relative to the working directory, or an absolute path.\"},\"content\":{\"type\":\"string\",\"description\":\"Exact file content.\"},\"mode\":{\"type\":\"string\",\"description\":\"Defaults to overwrite.\"}},\"required\":[\"path\",\"content\"]}}},{\"type\":\"function\",\"function\":{\"name\":\"edit\",\"description\":\"Replace exact text in an existing file. Ambiguous matches are rejected unless replace_all is true.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"Path relative to the working directory, or an absolute path.\"},\"oldText\":{\"type\":\"string\",\"description\":\"Exact existing text.\"},\"newText\":{\"type\":\"string\",\"description\":\"Replacement text; may be empty.\"},\"replace_all\":{\"type\":\"boolean\",\"description\":\"Explicitly allow replacing multiple matches.\"}},\"required\":[\"path\",\"oldText\",\"newText\"]}}},{\"type\":\"function\",\"function\":{\"name\":\"search\",\"description\":\"Search file contents literally (default), or match file names with * and ? (mode name).\",\"parameters\":{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\",\"description\":\"Literal text or name pattern.\"},\"root\":{\"type\":\"string\",\"description\":\"Path relative to the working directory, or an absolute path.\"},\"mode\":{\"type\":\"string\",\"description\":\"content or name.\"}},\"required\":[\"pattern\"]}}},{\"type\":\"function\",\"function\":{\"name\":\"grep\",\"description\":\"Search file contents for literal text.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\",\"description\":\"Literal text (not regex).\"},\"path\":{\"type\":\"string\",\"description\":\"Path relative to the working directory, or an absolute path.\"}},\"required\":[\"pattern\"]}}},{\"type\":\"function\",\"function\":{\"name\":\"find\",\"description\":\"Find files by basename glob (* and ?).\",\"parameters\":{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\",\"description\":\"Basename glob.\"},\"path\":{\"type\":\"string\",\"description\":\"Path relative to the working directory, or an absolute path.\"}},\"required\":[\"pattern\"]}}},{\"type\":\"function\",\"function\":{\"name\":\"ls\",\"description\":\"List entries in one directory.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"Path relative to the working directory, or an absolute path.\"}},\"required\":[]}}},{\"type\":\"function\",\"function\":{\"name\":\"skill\",\"description\":\"Load the full instructions for one skill listed under Available skills. Pass the exact skill name.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"Skill name.\"}},\"required\":[\"name\"]}}}]"
+}
+
+fn arg_str(args: string, path: string) -> string {
+    if text.len(args) == 0 { return "" }
+    match json.get_str(addr: text.addr(args), len: text.len(args), path: path) {
+        ok(v) => { return v }
+        err(e) => { return "" }
+    }
+    return ""
+}
+
+fn arg_i64(args: string, path: string, fallback: i64) -> i64 {
+    if text.len(args) == 0 { return fallback }
+    match json.get_i64(addr: text.addr(args), len: text.len(args), path: path) {
+        ok(v) => { return v }
+        err(e) => { return fallback }
+    }
+    return fallback
+}
+
+fn arg_bool(args: string, path: string) -> i64 {
+    if text.len(args) == 0 { return 0 }
+    if json.get_bool(addr: text.addr(args), len: text.len(args), path: path) == 1 { return 1 }
+    return 0
+}
+
+fn trim_cap(cfg: string, result: string) -> string {
+    var cap = config.get_i64(raw: cfg, key: "tool_cap=", fallback: 65536)
+    if cap < 256 { cap = 256 }
+    if text.len(result) <= cap { return result }
+    let note = "\n[truncated by tool_cap]"
+    var keep = cap - text.len(note)
+    if keep < 0 { keep = 0 }
+    while keep > 0 {
+        let c = text.byte(result, keep)
+        if c < 128 || c >= 192 { break }
+        keep = keep - 1
+    }
+    return text.concat(a: text.substr(result, 0, keep), b: note)
+}
+
+// dispatch executes one model tool call in-process.
+pub fn dispatch(name: string, args: string, cfg: string) -> string {
+    let problem = validate(name: name, args: args)
+    if problem != "" { return problem }
+    if name == "read" {
+        let path = arg_str(args: args, path: "path")
+        if text.len(path) == 0 { return "ERROR BAD_INPUT: path required" }
+        let start = arg_i64(args: args, path: "offset", fallback: arg_i64(args: args, path: "start_line", fallback: 1))
+        let max_lines = arg_i64(args: args, path: "limit", fallback: arg_i64(args: args, path: "max_lines", fallback: 200))
+        var cap = config.get_i64(raw: cfg, key: "tool_cap=", fallback: 65536)
+        if cap < 256 { cap = 256 }
+        if cap > 65536 { cap = 65536 }
+        let result = tools.read.run(path: path, start: start, max_lines: max_lines, cap: cap)
+        return trim_cap(cfg: cfg, result: result)
+    }
+    if name == "write" {
+        let path = arg_str(args: args, path: "path")
+        let content = arg_str(args: args, path: "content")
+        let mode = arg_str(args: args, path: "mode")
+        if text.len(path) == 0 { return "ERROR BAD_INPUT: path required" }
+        let result = tools.write.run(path: path, content: content, mode: mode)
+        return trim_cap(cfg: cfg, result: result)
+    }
+    if name == "edit" {
+        let path = arg_str(args: args, path: "path")
+        var old = arg_str(args: args, path: "oldText")
+        var neu = arg_str(args: args, path: "newText")
+        if has(args: args, key: "oldText") == false {
+            old = arg_str(args: args, path: "old")
+            neu = arg_str(args: args, path: "new")
+        }
+        if text.len(path) == 0 { return "ERROR BAD_INPUT: path required" }
+        if text.len(old) == 0 { return "ERROR BAD_INPUT: old required" }
+        let all = arg_bool(args: args, path: "replace_all")
+        let result = tools.edit.run(path: path, old: old, new: neu, replace_all: all)
+        return trim_cap(cfg: cfg, result: result)
+    }
+    if name == "skill" {
+        return trim_cap(cfg: cfg, result: skills.load(cfg: cfg, name: arg_str(args: args, path: "name")))
+    }
+    let pattern = arg_str(args: args, path: "pattern")
+    var root = arg_str(args: args, path: "path")
+    var mode = arg_str(args: args, path: "mode")
+    if name == "search" { root = arg_str(args: args, path: "root") }
+    if name == "find" { mode = "name" }
+    if name == "grep" { mode = "content" }
+    if name == "ls" { mode = "ls" }
+    return trim_cap(cfg: cfg, result: tools.search.run(pattern: pattern, root: root, mode: mode))
+}
+
+fn has(args: string, key: string) -> bool {
+    return json.has(addr: text.addr(args), len: text.len(args), path: key)
+}
+
+fn has_string(args: string, key: string) -> bool {
+    match json.get_str(addr: text.addr(args), len: text.len(args), path: key) {
+        ok(value) => { return true }
+        err(code) => { return false }
+    }
+    return false
+}
+
+fn valid_path(path: string) -> bool {
+    if text.len(path) >= 1000 { return false }
+    var i = 0
+    while i < text.len(path) {
+        if text.byte(path, i) == 0 { return false }
+        i = i + 1
+    }
+    return true
+}
+
+pub fn validate(name: string, args: string) -> string {
+    if name == "search" || name == "grep" || name == "find" || name == "ls" {
+        if name != "ls" && arg_str(args: args, path: "pattern") == "" { return "ERROR BAD_INPUT: pattern required." }
+        var key = "path"
+        if name == "search" { key = "root" }
+        if has(args: args, key: key) && has_string(args: args, key: key) == false { return "ERROR BAD_INPUT: directory must be text." }
+        if valid_path(path: arg_str(args: args, path: key)) == false { return "ERROR BAD_INPUT: invalid directory." }
+        if name == "search" {
+            let mode = arg_str(args: args, path: "mode")
+            if mode != "" && mode != "name" && mode != "content" { return "ERROR BAD_INPUT: mode must be name or content." }
+        }
+        return ""
+    }
+    if name == "skill" {
+        if arg_str(args: args, path: "name") == "" { return "ERROR BAD_INPUT: skill name required." }
+        return ""
+    }
+    if name != "read" && name != "write" && name != "edit" { return "ERROR: tool unavailable." }
+    let path = arg_str(args: args, path: "path")
+    if path == "" || valid_path(path: path) == false { return "ERROR BAD_INPUT: invalid or missing path." }
+    if name == "write" && has_string(args: args, key: "content") == false { return "ERROR BAD_INPUT: content required." }
+    if name == "edit" {
+        var before = "old"
+        var after = "new"
+        if has(args: args, key: "oldText") || has(args: args, key: "newText") {
+            before = "oldText"
+            after = "newText"
+        }
+        if arg_str(args: args, path: before) == "" || has_string(args: args, key: after) == false { return "ERROR BAD_INPUT: old and new text required." }
+    }
+    return ""
+}

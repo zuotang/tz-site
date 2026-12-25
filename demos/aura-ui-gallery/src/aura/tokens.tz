@@ -1,0 +1,104 @@
+// AURA UI design tokens (light / dark).
+// Colors are integer RGB triplets because TZ2402 forbids calling ui.rgb from
+// non-View helpers; components keep literal colors matching these tokens.
+pub const R_S: f64 = 10.0
+pub const R_M: f64 = 14.0
+pub const R_L: f64 = 22.0
+
+// Background / surface
+pub const BG_R: i64 = 244
+pub const BG_G: i64 = 246
+pub const BG_B: i64 = 250
+pub const BG_DR: i64 = 7
+pub const BG_DG: i64 = 11
+pub const BG_DB: i64 = 20
+
+pub const SURFACE_R: i64 = 255
+pub const SURFACE_G: i64 = 255
+pub const SURFACE_B: i64 = 255
+pub const SURFACE_DR: i64 = 18
+pub const SURFACE_DG: i64 = 26
+pub const SURFACE_DB: i64 = 42
+
+pub const SURFACE2_R: i64 = 250
+pub const SURFACE2_G: i64 = 251
+pub const SURFACE2_B: i64 = 253
+pub const SURFACE2_DR: i64 = 13
+pub const SURFACE2_DG: i64 = 20
+pub const SURFACE2_DB: i64 = 32
+
+// Lines
+pub const LINE_R: i64 = 228
+pub const LINE_G: i64 = 233
+pub const LINE_B: i64 = 242
+pub const LINE_DR: i64 = 30
+pub const LINE_DG: i64 = 42
+pub const LINE_DB: i64 = 63
+
+pub const LINE2_R: i64 = 210
+pub const LINE2_G: i64 = 218
+pub const LINE2_B: i64 = 232
+pub const LINE2_DR: i64 = 46
+pub const LINE2_DG: i64 = 61
+pub const LINE2_DB: i64 = 87
+
+// Ink
+pub const INK1_R: i64 = 11
+pub const INK1_G: i64 = 18
+pub const INK1_B: i64 = 32
+pub const INK1_DR: i64 = 236
+pub const INK1_DG: i64 = 241
+pub const INK1_DB: i64 = 250
+
+pub const INK2_R: i64 = 91
+pub const INK2_G: i64 = 107
+pub const INK2_B: i64 = 133
+pub const INK2_DR: i64 = 147
+pub const INK2_DG: i64 = 163
+pub const INK2_DB: i64 = 189
+
+pub const INK3_R: i64 = 154
+pub const INK3_G: i64 = 167
+pub const INK3_B: i64 = 188
+pub const INK3_DR: i64 = 90
+pub const INK3_DG: i64 = 107
+pub const INK3_DB: i64 = 135
+
+// Accent / status
+pub const ACCENT_R: i64 = 59
+pub const ACCENT_G: i64 = 130
+pub const ACCENT_B: i64 = 246
+pub const ACCENT_DR: i64 = 90
+pub const ACCENT_DG: i64 = 155
+pub const ACCENT_DB: i64 = 255
+
+pub const OK_R: i64 = 16
+pub const OK_G: i64 = 185
+pub const OK_B: i64 = 129
+pub const OK_DR: i64 = 52
+pub const OK_DG: i64 = 211
+pub const OK_DB: i64 = 153
+
+pub const WARN_R: i64 = 245
+pub const WARN_G: i64 = 158
+pub const WARN_B: i64 = 11
+pub const WARN_DR: i64 = 251
+pub const WARN_DG: i64 = 191
+pub const WARN_DB: i64 = 36
+
+pub const ERR_R: i64 = 239
+pub const ERR_G: i64 = 68
+pub const ERR_B: i64 = 68
+pub const ERR_DR: i64 = 248
+pub const ERR_DG: i64 = 113
+pub const ERR_DB: i64 = 113
+
+pub pure fn clamp_percent(value: i64) -> i64 {
+    if value < 0 { return 0 }
+    if value > 100 { return 100 }
+    return value
+}
+
+pub pure fn tone_valid(tone: i64) -> bool {
+    return tone >= 0 && tone <= 4
+}

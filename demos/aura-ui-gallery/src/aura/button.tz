@@ -1,0 +1,275 @@
+// AURA buttons: solid primary, glass, soft, ghost, danger, sizes, icons/FAB.
+// Multi-layer gradients and glow shadows from ui2.html are not available in
+// TZ UI Paint; these use the supported flat Color/single-shadow primitives.
+import std.ui
+import std.text
+import aura.tokens as tokens
+
+pub pure fn primary(label: string, action: Event) -> View {
+    return ui.button(text: label, event: action, width: Size.auto, height: Size.fixed(44.0),
+        padding: ui.insets_lr(22.0, 22.0), border_width: 0.0, radius: 14.0,
+        shadow_color: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 59, g: 130, b: 246)),
+        shadow_opacity: 0.30, shadow_blur: 18.0, shadow_offset_y: 6.0,
+        gradient_color: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 59, g: 130, b: 246)), gradient_angle: 180.0,
+        style: TextStyle { size: 14.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(r: 94, g: 152, b: 248, dark: ui.rgb(r: 120, g: 172, b: 255)), radius: 14.0 },
+            hover: Deco { background: ui.rgb(r: 70, g: 128, b: 245, dark: ui.rgb(r: 100, g: 158, b: 252)) },
+            pressed: Deco { background: ui.rgb(r: 23, g: 62, b: 184, dark: ui.rgb(r: 37, g: 99, b: 235)) },
+            focus: Deco { background: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 59, g: 130, b: 246)) },
+            transition: Transition { ms: 160, easing: "ease_out" }
+        })
+}
+
+pub pure fn primary_sm(label: string, action: Event) -> View {
+    return ui.button(text: label, event: action, width: Size.auto, height: Size.fixed(36.0),
+        padding: ui.insets_lr(16.0, 16.0), border_width: 0.0, radius: 14.0,
+        shadow_color: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 59, g: 130, b: 246)),
+        shadow_opacity: 0.24, shadow_blur: 14.0, shadow_offset_y: 4.0,
+        gradient_color: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 59, g: 130, b: 246)), gradient_angle: 180.0,
+        style: TextStyle { size: 13.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(r: 94, g: 152, b: 248, dark: ui.rgb(r: 120, g: 172, b: 255)), radius: 14.0 },
+            hover: Deco { background: ui.rgb(r: 70, g: 128, b: 245, dark: ui.rgb(r: 100, g: 158, b: 252)) },
+            pressed: Deco { background: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 59, g: 130, b: 246)) },
+            focus: Deco { background: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 59, g: 130, b: 246)) },
+            transition: Transition { ms: 160, easing: "ease_out" }
+        })
+}
+
+pub pure fn primary_lg(label: string, action: Event) -> View {
+    return ui.button(text: label, event: action, width: Size.auto, height: Size.fixed(52.0),
+        padding: ui.insets_lr(28.0, 28.0), border_width: 0.0, radius: 14.0,
+        shadow_color: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 59, g: 130, b: 246)),
+        shadow_opacity: 0.34, shadow_blur: 22.0, shadow_offset_y: 8.0,
+        gradient_color: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 59, g: 130, b: 246)), gradient_angle: 180.0,
+        style: TextStyle { size: 15.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(r: 94, g: 152, b: 248, dark: ui.rgb(r: 120, g: 172, b: 255)), radius: 14.0 },
+            hover: Deco { background: ui.rgb(r: 70, g: 128, b: 245, dark: ui.rgb(r: 100, g: 158, b: 252)) },
+            pressed: Deco { background: ui.rgb(r: 23, g: 62, b: 184, dark: ui.rgb(r: 37, g: 99, b: 235)) },
+            focus: Deco { background: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 59, g: 130, b: 246)) },
+            transition: Transition { ms: 160, easing: "ease_out" }
+        })
+}
+
+pub pure fn glass(label: string, action: Event) -> View {
+    return ui.button(text: label, event: action, width: Size.auto, height: Size.fixed(44.0),
+        padding: ui.insets_lr(22.0, 22.0), border_width: 1.0, radius: tokens.R_M,
+        style: TextStyle { size: 14.0, weight: FontWeight.semibold, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)), border: ui.rgb(r: 210, g: 218, b: 232, dark: ui.rgb(r: 46, g: 61, b: 87)), radius: tokens.R_M },
+            hover: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)), border: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)), shadow_color: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 59, g: 130, b: 246)), shadow_opacity: 0.30, shadow_blur: 18.0, shadow_offset_y: 7.0 },
+            pressed: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)), border: ui.rgb(r: 37, g: 99, b: 235) },
+            focus: Deco { border: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)) },
+            transition: Transition { ms: 160, easing: "ease_out" }
+        })
+}
+
+pub pure fn soft(label: string, action: Event) -> View {
+    return ui.button(text: label, event: action, width: Size.auto, height: Size.fixed(44.0),
+        padding: ui.insets_lr(22.0, 22.0), border_width: 0.0, radius: tokens.R_M,
+        style: TextStyle { size: 14.0, weight: FontWeight.semibold, color: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 149, g: 190, b: 255)) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)), radius: tokens.R_M },
+            hover: Deco { background: ui.rgb(r: 221, g: 234, b: 254, dark: ui.rgb(r: 34, g: 54, b: 89)), shadow_color: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)), shadow_opacity: 0.26, shadow_blur: 16.0, shadow_offset_y: 6.0 },
+            pressed: Deco { background: ui.rgb(r: 221, g: 234, b: 254, dark: ui.rgb(r: 34, g: 54, b: 89)) },
+            focus: Deco { background: ui.rgb(r: 221, g: 234, b: 254, dark: ui.rgb(r: 34, g: 54, b: 89)) },
+            transition: Transition { ms: 160, easing: "ease_out" }
+        })
+}
+
+pub pure fn soft_sm(label: string, action: Event) -> View {
+    return ui.button(text: label, event: action, width: Size.auto, height: Size.fixed(36.0),
+        padding: ui.insets_lr(16.0, 16.0), border_width: 0.0, radius: 14.0,
+        style: TextStyle { size: 13.0, weight: FontWeight.semibold, color: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 149, g: 190, b: 255)) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)), radius: 14.0 },
+            hover: Deco { background: ui.rgb(r: 221, g: 234, b: 254, dark: ui.rgb(r: 34, g: 54, b: 89)) },
+            pressed: Deco { background: ui.rgb(r: 221, g: 234, b: 254, dark: ui.rgb(r: 34, g: 54, b: 89)) },
+            focus: Deco { background: ui.rgb(r: 221, g: 234, b: 254, dark: ui.rgb(r: 34, g: 54, b: 89)) },
+            transition: Transition { ms: 160, easing: "ease_out" }
+        })
+}
+
+pub pure fn ghost(label: string, action: Event) -> View {
+    return ui.button(text: label, event: action, width: Size.auto, height: Size.fixed(44.0),
+        padding: ui.insets_lr(18.0, 18.0), border_width: 0.0, radius: tokens.R_M,
+        style: TextStyle { size: 14.0, weight: FontWeight.medium, color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)), radius: tokens.R_M },
+            hover: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)) },
+            pressed: Deco { background: ui.rgb(r: 221, g: 234, b: 254, dark: ui.rgb(r: 34, g: 54, b: 89)) },
+            focus: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)) },
+            transition: Transition { ms: 160, easing: "ease_out" }
+        })
+}
+
+pub pure fn danger(label: string, action: Event) -> View {
+    return ui.button(text: label, event: action, width: Size.auto, height: Size.fixed(44.0),
+        padding: ui.insets_lr(22.0, 22.0), border_width: 1.0, radius: tokens.R_M,
+        style: TextStyle { size: 14.0, weight: FontWeight.semibold, color: ui.rgb(r: 239, g: 68, b: 68, dark: ui.rgb(r: 248, g: 113, b: 113)) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)), border: ui.rgb(r: 242, g: 199, b: 199, dark: ui.rgb(r: 100, g: 52, b: 52)), radius: tokens.R_M },
+            hover: Deco { background: ui.rgb(r: 254, g: 242, b: 242, dark: ui.rgb(r: 58, g: 30, b: 34)), border: ui.rgb(r: 239, g: 68, b: 68, dark: ui.rgb(r: 248, g: 113, b: 113)), shadow_color: ui.rgb(r: 239, g: 68, b: 68, dark: ui.rgb(r: 248, g: 113, b: 113)), shadow_opacity: 0.26, shadow_blur: 16.0, shadow_offset_y: 6.0 },
+            pressed: Deco { background: ui.rgb(r: 254, g: 242, b: 242, dark: ui.rgb(r: 58, g: 30, b: 34)), border: ui.rgb(r: 239, g: 68, b: 68, dark: ui.rgb(r: 248, g: 113, b: 113)) },
+            focus: Deco { border: ui.rgb(r: 239, g: 68, b: 68, dark: ui.rgb(r: 248, g: 113, b: 113)) },
+            transition: Transition { ms: 160, easing: "ease_out" }
+        })
+}
+
+pub pure fn disabled(label: string) -> View {
+    return ui.box(width: Size.auto, height: Size.fixed(44.0), padding: ui.insets_lr(22.0, 22.0),
+        radius: tokens.R_M, border_width: 0.0,
+        background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 25, g: 38, b: 62)),
+        opacity: 115,
+        child: ui.row(width: Size.auto, height: Size.fill, align: Align.center, justify: Justify.center, children: [
+            ui.text(value: label, width: Size.auto, height: Size.fill, align: Align.center,
+                style: TextStyle { size: 14.0, weight: FontWeight.semibold, color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) })
+        ]))
+}
+
+pub pure fn icon_button(symbol: string, description: string, action: Event) -> View {
+    return ui.button(text: symbol, semantic_label: description, event: action,
+        width: Size.fixed(44.0), height: Size.fixed(44.0), border_width: 1.0, radius: tokens.R_M,
+        style: TextStyle { size: 18.0, weight: FontWeight.bold, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)), border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)), radius: tokens.R_M },
+            hover: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)), border: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)) },
+            pressed: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)) },
+            focus: Deco { border: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)) },
+            transition: Transition { ms: 160, easing: "ease_out" }
+        })
+}
+
+pub pure fn icon_button_sm(symbol: string, description: string, action: Event) -> View {
+    return ui.button(text: symbol, semantic_label: description, event: action,
+        width: Size.fixed(36.0), height: Size.fixed(36.0), border_width: 1.0, radius: 14.0,
+        style: TextStyle { size: 15.0, weight: FontWeight.bold, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)), border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)), radius: 14.0 },
+            hover: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)), border: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)) },
+            pressed: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)) },
+            focus: Deco { border: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)) },
+            transition: Transition { ms: 160, easing: "ease_out" }
+        })
+}
+
+pub pure fn loading_button(label: string, action: Event) -> View {
+    return ui.stack(width: Size.auto, height: Size.fixed(44.0), children: [
+        ui.button(text: "", semantic_label: label, event: action, width: Size.fill, height: Size.fill,
+            border_width: 0.0, radius: 14.0,
+            shadow_color: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 59, g: 130, b: 246)),
+            shadow_opacity: 0.30, shadow_blur: 18.0, shadow_offset_y: 6.0,
+        gradient_color: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 59, g: 130, b: 246)), gradient_angle: 180.0,
+            styles: Styles {
+                base: Deco { background: ui.rgb(r: 94, g: 152, b: 248, dark: ui.rgb(r: 120, g: 172, b: 255)), radius: 14.0 },
+                hover: Deco { background: ui.rgb(r: 70, g: 128, b: 245, dark: ui.rgb(r: 100, g: 158, b: 252)) },
+                pressed: Deco { background: ui.rgb(r: 23, g: 62, b: 184, dark: ui.rgb(r: 37, g: 99, b: 235)) },
+                focus: Deco { background: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 59, g: 130, b: 246)) },
+                transition: Transition { ms: 160, easing: "ease_out" }
+            }),
+        ui.row(width: Size.auto, height: Size.fill, gap: 8.0, align: Align.center,
+            padding: ui.insets_lr(22.0, 22.0), children: [
+                ui.text(value: label, width: Size.auto, height: Size.fill, align: Align.center,
+                    style: TextStyle { size: 14.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) }),
+                ui.text(value: "◌", width: Size.auto, height: Size.fill, align: Align.center,
+                    style: TextStyle { size: 16.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) })
+            ])
+    ])
+}
+
+pub pure fn fab(symbol: string, description: string, action: Event) -> View {
+    return ui.box(width: Size.fixed(58.0), height: Size.fixed(58.0), radius: 20.0, border_width: 0.0,
+        background: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)),
+        shadow_color: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)),
+        shadow_opacity: 0.35, shadow_blur: 18.0, shadow_offset_y: 6.0,
+        child: ui.button(text: symbol, semantic_label: description, event: action,
+            width: Size.fill, height: Size.fill, border_width: 0.0, radius: 20.0,
+            gradient_color: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 59, g: 130, b: 246)), gradient_angle: 180.0,
+            style: TextStyle { size: 26.0, weight: FontWeight.medium, color: ui.rgb(r: 255, g: 255, b: 255) },
+            styles: Styles {
+                base: Deco { background: ui.rgb(r: 94, g: 152, b: 248, dark: ui.rgb(r: 120, g: 172, b: 255)), radius: 20.0 },
+                hover: Deco { background: ui.rgb(r: 70, g: 128, b: 245, dark: ui.rgb(r: 100, g: 158, b: 252)), radius: 20.0 },
+                pressed: Deco { background: ui.rgb(r: 23, g: 62, b: 184, dark: ui.rgb(r: 37, g: 99, b: 235)) },
+                focus: Deco { background: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 59, g: 130, b: 246)) },
+                transition: Transition { ms: 160, easing: "ease_out" }
+            }))
+}
+
+// Small soft button with a tooltip hover target, matching .btn--soft.btn--sm.
+pub pure fn hint_sm_hover(label: string, hover_id: string, action: Event) -> View {
+    return ui.button(text: label, event: action, hover_id: hover_id, width: Size.auto, height: Size.fixed(36.0),
+        padding: ui.insets_lr(16.0, 16.0), border_width: 0.0, radius: 14.0,
+        style: TextStyle { size: 13.0, weight: FontWeight.semibold,
+            color: ui.rgb(r: 37, g: 99, b: 235, dark: ui.rgb(r: 149, g: 190, b: 255)) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)), radius: 14.0 },
+            hover: Deco { background: ui.rgb(r: 221, g: 234, b: 254, dark: ui.rgb(r: 34, g: 54, b: 89)) },
+            pressed: Deco { background: ui.rgb(r: 221, g: 234, b: 254, dark: ui.rgb(r: 34, g: 54, b: 89)) },
+            focus: Deco { background: ui.rgb(r: 221, g: 234, b: 254, dark: ui.rgb(r: 34, g: 54, b: 89)) },
+            transition: Transition { ms: 160, easing: "ease_out" }
+        })
+}
+
+// 40x40 topbar tool button (.tbtn).
+pub pure fn tool_button(symbol: string, description: string, action: Event) -> View {
+    return ui.button(text: symbol, semantic_label: description, event: action,
+        width: Size.fixed(40.0), height: Size.fixed(40.0), border_width: 1.0, radius: 12.0,
+        style: TextStyle { size: 16.0, weight: FontWeight.medium,
+            color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+                border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)), radius: 12.0 },
+            hover: Deco { background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+                border: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)) },
+            pressed: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)) },
+            focus: Deco { border: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)) },
+            transition: Transition { ms: 160, easing: "ease_out" }
+        })
+}
+
+// 36x36 borderless ghost icon button (table row actions).
+pub pure fn ghost_icon_sm(symbol: string, description: string, action: Event) -> View {
+    return ui.button(text: symbol, semantic_label: description, event: action,
+        width: Size.fixed(36.0), height: Size.fixed(36.0), border_width: 0.0, radius: 14.0,
+        style: TextStyle { size: 16.0, weight: FontWeight.semibold,
+            color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)), radius: 14.0 },
+            hover: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)) },
+            pressed: Deco { background: ui.rgb(r: 221, g: 234, b: 254, dark: ui.rgb(r: 34, g: 54, b: 89)) },
+            focus: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)) },
+            transition: Transition { ms: 160, easing: "ease_out" }
+        })
+}
+
+// 28x28 inline clear button used by Input/Search.
+pub pure fn icon_clear(description: string, action: Event) -> View {
+    return ui.button(text: "×", semantic_label: description, event: action,
+        width: Size.fixed(28.0), height: Size.fixed(28.0), border_width: 0.0, radius: 8.0,
+        style: TextStyle { size: 15.0, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(r: 240, g: 243, b: 248, dark: ui.rgb(r: 30, g: 42, b: 63)), radius: 8.0 },
+            hover: Deco { background: ui.rgb(r: 228, g: 234, b: 244, dark: ui.rgb(r: 42, g: 56, b: 82)) },
+            pressed: Deco { background: ui.rgb(r: 221, g: 228, b: 240, dark: ui.rgb(r: 52, g: 68, b: 96)) },
+            focus: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 34, g: 54, b: 89)) },
+            transition: Transition { ms: 160, easing: "ease_out" }
+        })
+}
+
+// Full-width 50px capsule cancel button used by sheets/action sheets.
+pub pure fn cancel_block(label: string, action: Event) -> View {
+    return ui.button(text: label, event: action, width: Size.fill, height: Size.fixed(50.0),
+        border_width: 1.0, radius: 14.0,
+        style: TextStyle { size: 14.5, weight: FontWeight.semibold,
+            color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(r: 250, g: 251, b: 253, dark: ui.rgb(r: 13, g: 20, b: 32)),
+                border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)), radius: 14.0 },
+            hover: Deco { background: ui.rgb(r: 240, g: 243, b: 248, dark: ui.rgb(r: 24, g: 34, b: 52)) },
+            pressed: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)) },
+            focus: Deco { border: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)) },
+            transition: Transition { ms: 160, easing: "ease_out" }
+        })
+}

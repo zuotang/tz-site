@@ -1,0 +1,99 @@
+// tools/shell.tz — console CLI tool layer: UI-safe tools plus bash.
+//
+// Tools may block: the console calls this directly and the workbench uses an OS worker.
+import config
+import std.json
+import std.text
+import tools
+import tools.bash
+
+// schema is the full tools array including bash.
+pub fn schema() -> string {
+    let base = tools.schema()
+    let prefix = text.substr(base, 0, text.len(base) - 1)
+    return text.concat(a: prefix, b: ",{\"type\":\"function\",\"function\":{\"name\":\"bash\",\"description\":\"Run a program with an explicit argv (no shell, no re-tokenization).\",\"parameters\":{\"type\":\"object\",\"properties\":{\"prog\":{\"type\":\"string\"},\"args\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"timeout_ms\":{\"type\":\"integer\"}},\"required\":[\"prog\"]}}}]")
+}
+
+fn arg_str(args: string, path: string) -> string {
+    if text.len(args) == 0 { return "" }
+    match json.get_str(addr: text.addr(args), len: text.len(args), path: path) {
+        ok(v) => { return v }
+        err(e) => { return "" }
+    }
+    return ""
+}
+
+fn arg_i64(args: string, path: string, fallback: i64) -> i64 {
+    if text.len(args) == 0 { return fallback }
+    match json.get_i64(addr: text.addr(args), len: text.len(args), path: path) {
+        ok(v) => { return v }
+        err(e) => { return fallback }
+    }
+    return fallback
+}
+
+fn arg_list(args: string, path: string) -> List<string> {
+    let out = list<string>()
+    let n = json.arr_len(addr: text.addr(args), len: text.len(args), path: path)
+    var i = 0
+    loop {
+        if i >= n { break }
+        let idx = text.from_i64(v: i)
+        let p = text.concat(a: text.concat(a: path, b: "."), b: idx)
+        list.push(out, arg_str(args: args, path: p))
+        i = i + 1
+    }
+    return out
+}
+
+// Checks additional invariants before the workbench requests approval.
+fn has_string(args: string, key: string) -> bool {
+    match json.get_str(addr: text.addr(args), len: text.len(args), path: key) {
+        ok(value) => { return true }
+        err(code) => { return false }
+    }
+    return false
+}
+
+pub fn validate(name: string, args: string) -> string {
+    let n = text.len(args)
+    if n < 2 || n > 65536 || text.byte(args, 0) != 123 || json.valid(addr: text.addr(args), len: n) == false {
+        return "ERROR BAD_INPUT: expected complete JSON tool arguments."
+    }
+    if name == "bash" {
+        if text.len(arg_str(args: args, path: "prog")) == 0 { return "ERROR BAD_INPUT: program required." }
+        let count = json.arr_len(addr: text.addr(args), len: n, path: "args")
+        if count > 32 { return "ERROR BAD_INPUT: too many arguments." }
+        var i = 0
+        while i < count {
+            let key = "args.${i}"
+            if has_string(args: args, key: key) == false { return "ERROR BAD_INPUT: every argv element must be text." }
+            i = i + 1
+        }
+        return ""
+    }
+    return tools.validate(name: name, args: args)
+}
+
+pub fn dispatch(name: string, args: string, cfg: string) -> string {
+    return dispatch_controlled(name: name, args: args, cfg: cfg, stop: 0)
+}
+
+pub fn dispatch_controlled(name: string, args: string, cfg: string, stop: i64) -> string {
+    if name == "bash" {
+        let prog = arg_str(args: args, path: "prog")
+        if text.len(prog) == 0 { return "ERROR BAD_INPUT: prog required" }
+        let argv = arg_list(args: args, path: "args")
+        let timeout = config.get_i64(raw: cfg, key: "tool_timeout_ms=", fallback: 60000)
+        var limit = arg_i64(args: args, path: "timeout_ms", fallback: timeout)
+        if limit > timeout { limit = timeout }
+        let cap = config.get_i64(raw: cfg, key: "tool_cap=", fallback: 65536)
+        if stop != 0 && limit > 60000 { limit = 60000 }
+        let result = tools.bash.run_controlled(prog: prog, argv: argv, cap: cap, timeout_ms: limit, stop: stop)
+        var cap2 = cap
+        if cap2 < 256 { cap2 = 256 }
+        if text.len(result) <= cap2 { return result }
+        return text.substr(result, 0, cap2)
+    }
+    return tools.dispatch(name: name, args: args, cfg: cfg)
+}

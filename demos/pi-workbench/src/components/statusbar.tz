@@ -1,0 +1,12 @@
+import std.ui
+
+pub pure fn view(status: string) -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(28.0), padding: ui.insets_all(6.0),
+        background: ui.rgb(10, 13, 15), border: ui.rgb(38, 45, 52), border_width: 1.0,
+        child: ui.row(width: Size.fill, gap: 16.0, children: [
+            ui.text(value: status, style: TextStyle { size: 11.0, weight: FontWeight.bold, color: ui.rgb(111, 227, 210) }),
+            ui.text(value: "本地模拟 · 不访问网络、不执行工具", style: TextStyle { size: 11.0, weight: FontWeight.normal, color: ui.rgb(154, 166, 175) }),
+            ui.box(width: Size.fill, child: ui.text(value: "")),
+            ui.text(value: "网络 0  ·  文件改动 0", style: TextStyle { size: 11.0, weight: FontWeight.normal, color: ui.rgb(154, 166, 175) })
+        ]))
+}

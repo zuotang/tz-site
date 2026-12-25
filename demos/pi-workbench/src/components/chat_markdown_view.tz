@@ -1,0 +1,23 @@
+
+import chat_markdown
+import std.ui
+
+pub pure fn block(kind: i64, body: string) -> View {
+    return ui.column(width: Size.fill, gap: 0.0, children: [
+        ui.if(condition: kind == 1 || kind == 5 || kind == 6, child:
+            ui.text(value: body, width: Size.fill, height: Size.auto, style: TextStyle { size: 14.0, color: ui.rgb(20, 25, 29) })),
+        ui.if(condition: kind == 2, child:
+            ui.text(value: body, width: Size.fill, height: Size.auto, style: TextStyle { size: 21.0, weight: FontWeight.bold, color: ui.rgb(20, 37, 46) })),
+        ui.if(condition: kind == 3, child:
+            ui.text(value: body, width: Size.fill, height: Size.auto, style: TextStyle { size: 17.0, weight: FontWeight.bold, color: ui.rgb(20, 37, 46) })),
+        ui.if(condition: kind == 4, child:
+            ui.box(width: Size.fill, height: Size.auto, padding: ui.insets_all(8.0),
+                background: ui.rgb(239, 246, 246), border: ui.rgb(35, 145, 132), border_width: 2.0,
+                border_edges: BorderEdges { left: true }, child:
+                ui.text(value: body, width: Size.fill, height: Size.auto, style: TextStyle { size: 14.0, color: ui.rgb(54, 77, 85) }))),
+        ui.if(condition: kind == 7, child:
+            ui.box(width: Size.fill, height: Size.auto, padding: ui.insets_all(9.0),
+                background: ui.rgb(234, 239, 246), border_width: 0.0, radius: 7.0, child:
+                ui.text(value: body, width: Size.fill, height: Size.auto, style: TextStyle { size: 13.0, color: ui.rgb(41, 62, 89) })))
+    ])
+}

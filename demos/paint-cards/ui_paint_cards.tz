@@ -1,0 +1,187 @@
+// TZ layered paint cards demo. Build:
+//   go run . build examples/ui_paint_cards.tz --release --target windows-x86_64
+import std.ui
+import std.gfx2d
+
+struct State { marks: List<i64>, paints: List<i64> }
+
+pure fn gc(r:i64,g:i64,b:i64) -> i64 { return r*65536+g*256+b }
+
+pure fn radial(cx:i64,cy:i64,rx:i64,ry:i64,color:i64,alpha:i64,mask:i64) -> gfx2d.PaintSpec {
+    return gfx2d.PaintSpec {
+        x0:cx, y0:cy, x1:rx, y1:ry, radius:220, width:0, repeat:0, mask:mask,
+        radial:true, hard:false,
+        stop0:gfx2d.rgba(color,alpha), stop1:gfx2d.rgba(color,0),
+        stop2:0, stop3:0, pos0:0, pos1:255, pos2:0, pos3:255, count:2,
+    }
+}
+
+pure fn rim(x0:i64,y0:i64,x1:i64,y1:i64,radius:i64,c0:i64,a0:i64,c1:i64,a1:i64,c2:i64,a2:i64) -> gfx2d.PaintSpec {
+    return gfx2d.PaintSpec {
+        x0:x0, y0:y0, x1:x1, y1:y1, radius:radius, width:10, repeat:0, mask:-1,
+        radial:false, hard:false,
+        stop0:gfx2d.rgba(c0,a0), stop1:gfx2d.rgba(c1,a1), stop2:gfx2d.rgba(c2,a2), stop3:0,
+        pos0:0, pos1:128, pos2:255, pos3:0, count:3,
+    }
+}
+
+pure fn fade(x0:i64,x1:i64,a0:i64,a1:i64) -> gfx2d.PaintSpec {
+    return gfx2d.PaintSpec {
+        x0:x0, y0:0, x1:x1, y1:0, radius:0, width:0, repeat:0, mask:-1,
+        radial:false, hard:false,
+        stop0:gfx2d.rgba(16777215,a0), stop1:gfx2d.rgba(16777215,a1),
+        stop2:0, stop3:0, pos0:0, pos1:255, pos2:0, pos3:255, count:2,
+    }
+}
+
+pure fn stripes(x0:i64,x1:i64,radius:i64,repeat:i64,color:i64,alpha:i64,mask:i64) -> gfx2d.PaintSpec {
+    return gfx2d.PaintSpec {
+        x0:x0, y0:0, x1:x1, y1:0, radius:radius, width:0, repeat:repeat, mask:mask,
+        radial:false, hard:true,
+        stop0:gfx2d.rgba(color,alpha), stop1:gfx2d.rgba(color,0),
+        stop2:0, stop3:0, pos0:0, pos1:128, pos2:0, pos3:128, count:2,
+    }
+}
+
+pure fn paint_mark(x0:i64,y0:i64,x1:i64,y1:i64,index:i64) -> gfx2d.Mark {
+    return gfx2d.paint_mark(a:gfx2d.point(x0,y0), b:gfx2d.point(x1,y1), index:index, key:0)
+}
+
+pure fn text_at(x:i64,y:i64,w:f64,value:string,size:f64,color:Color) -> View {
+    return ui.text(value:value, width:Size.fixed(w), translate_x:x, translate_y:y,
+        style: TextStyle { size:size, color:color })
+}
+
+pure fn text_center(x:i64,y:i64,w:f64,h:f64,value:string,color:Color) -> View {
+    return ui.text(value:value, width:Size.fixed(w), height:Size.fixed(h), align:Align.center,
+        translate_x:x, translate_y:y, style: TextStyle { size:14.0, color:color })
+}
+
+pure fn view(state: State) -> View {
+    let white = ui.rgb(244,247,251)
+    let dim = ui.rgb(152,164,180)
+    return ui.box(width:Size.fill, height:Size.fill, background:ui.rgb(10,12,16), border_width:0.0,
+        child: ui.stack(width:Size.fill, height:Size.fill, children:[
+            gfx2d.painted_layer(data:state.marks, paints:state.paints, width:Size.fill, height:Size.fill),
+            text_at(x:44, y:40, w:220.0, value:"Ambient Light", size:19.0, color:white),
+            text_at(x:306, y:43, w:42.0, value:"ON", size:13.0, color:ui.rgb(112,226,245)),
+            text_at(x:44, y:68, w:250.0, value:"Cyan / violet off-axis glow", size:12.0, color:dim),
+            text_at(x:412, y:40, w:250.0, value:"Full Cabin Bright", size:19.0, color:white),
+            text_at(x:674, y:43, w:42.0, value:"ON", size:13.0, color:ui.rgb(255,224,152)),
+            text_at(x:412, y:68, w:250.0, value:"Warm top beam + falloff", size:12.0, color:dim),
+            text_at(x:44, y:236, w:250.0, value:"Sound Mode", size:19.0, color:white),
+            text_at(x:306, y:239, w:42.0, value:"ON", size:13.0, color:ui.rgb(236,202,154)),
+            text_at(x:44, y:264, w:250.0, value:"Amber lobes + concentric arcs", size:12.0, color:dim),
+            text_at(x:412, y:236, w:250.0, value:"Camping mode", size:19.0, color:white),
+            text_at(x:674, y:239, w:42.0, value:"ON", size:13.0, color:ui.rgb(135,240,176)),
+            text_at(x:412, y:264, w:250.0, value:"Directional striped green glow", size:12.0, color:dim),
+            text_center(x:24, y:416, w:166.0, h:44.0, value:"Ambient", color:ui.rgb(220,238,246)),
+            text_center(x:206, y:416, w:166.0, h:44.0, value:"Cabin", color:ui.rgb(246,232,208)),
+            text_center(x:388, y:416, w:166.0, h:44.0, value:"Sound", color:ui.rgb(246,226,216)),
+            text_center(x:570, y:416, w:166.0, h:44.0, value:"Camping", color:ui.rgb(214,246,226)),
+        ]))
+}
+
+fn main() -> i64 {
+    let paints = list<i64>()
+    // Ambient Light: two coloured light blobs and a directional rim.
+    let spec0 = radial(cx:74, cy:64, rx:145, ry:115, color:gc(r:92, g:214, b:235), alpha:170, mask:-1)
+    if gfx2d.push_paint(buffer:paints, paint:spec0) == false { return 1 }
+    let spec1 = radial(cx:334, cy:164, rx:135, ry:115, color:gc(r:74, g:118, b:255), alpha:165, mask:-1)
+    if gfx2d.push_paint(buffer:paints, paint:spec1) == false { return 2 }
+    let spec2 = rim(x0:24, y0:24, x1:368, y1:200, radius:220, c0:gc(r:190, g:245, b:255), a0:165, c1:gc(r:255, g:255, b:255), a1:18, c2:gc(r:130, g:170, b:255), a2:140)
+    if gfx2d.push_paint(buffer:paints, paint:spec2) == false { return 3 }
+    // Full Cabin Bright: warm top source and a weak lower bounce.
+    let spec3 = radial(cx:564, cy:32, rx:155, ry:130, color:gc(r:255, g:214, b:120), alpha:200, mask:-1)
+    if gfx2d.push_paint(buffer:paints, paint:spec3) == false { return 4 }
+    let spec4 = radial(cx:564, cy:196, rx:125, ry:60, color:gc(r:255, g:190, b:110), alpha:55, mask:-1)
+    if gfx2d.push_paint(buffer:paints, paint:spec4) == false { return 5 }
+    let spec5 = rim(x0:392, y0:24, x1:736, y1:200, radius:220, c0:gc(r:255, g:238, b:190), a0:150, c1:gc(r:255, g:255, b:255), a1:18, c2:gc(r:255, g:196, b:96), a2:70)
+    if gfx2d.push_paint(buffer:paints, paint:spec5) == false { return 6 }
+    // Sound Mode: warm brown/beige lobes and a soft rim.
+    let spec6 = radial(cx:134, cy:310, rx:160, ry:120, color:gc(r:168, g:112, b:82), alpha:160, mask:-1)
+    if gfx2d.push_paint(buffer:paints, paint:spec6) == false { return 7 }
+    let spec7 = radial(cx:314, cy:250, rx:105, ry:95, color:gc(r:235, g:205, b:165), alpha:135, mask:-1)
+    if gfx2d.push_paint(buffer:paints, paint:spec7) == false { return 8 }
+    let spec8 = rim(x0:24, y0:220, x1:368, y1:396, radius:220, c0:gc(r:255, g:224, b:190), a0:130, c1:gc(r:255, g:255, b:255), a1:14, c2:gc(r:210, g:150, b:110), a2:100)
+    if gfx2d.push_paint(buffer:paints, paint:spec8) == false { return 9 }
+    // Camping: green radial glow + repeating stripes faded by a mask descriptor.
+    let spec9 = radial(cx:692, cy:370, rx:120, ry:100, color:gc(r:56, g:214, b:128), alpha:155, mask:-1)
+    if gfx2d.push_paint(buffer:paints, paint:spec9) == false { return 10 }
+    let spec10 = fade(x0:392, x1:736, a0:24, a1:255)
+    if gfx2d.push_paint(buffer:paints, paint:spec10) == false { return 11 }
+    let spec11 = stripes(x0:392, x1:736, radius:220, repeat:16, color:gc(r:120, g:255, b:170), alpha:100, mask:10)
+    if gfx2d.push_paint(buffer:paints, paint:spec11) == false { return 12 }
+    let spec12 = rim(x0:392, y0:220, x1:736, y1:396, radius:220, c0:gc(r:160, g:255, b:195), a0:120, c1:gc(r:255, g:255, b:255), a1:12, c2:gc(r:48, g:190, b:112), a2:90)
+    if gfx2d.push_paint(buffer:paints, paint:spec12) == false { return 13 }
+
+    let marks = list<gfx2d.Mark>()
+    // Dark card plates.
+    list.push(marks, gfx2d.rect(a:gfx2d.point(24,24), b:gfx2d.point(368,200), color:gc(r:12, g:15, b:22), alpha:255, radius:220, key:0))
+    list.push(marks, gfx2d.rect(a:gfx2d.point(392,24), b:gfx2d.point(736,200), color:gc(r:15, g:14, b:18), alpha:255, radius:220, key:0))
+    list.push(marks, gfx2d.rect(a:gfx2d.point(24,220), b:gfx2d.point(368,396), color:gc(r:18, g:15, b:13), alpha:255, radius:220, key:0))
+    list.push(marks, gfx2d.rect(a:gfx2d.point(392,220), b:gfx2d.point(736,396), color:gc(r:9, g:14, b:11), alpha:255, radius:220, key:0))
+    // Ambient Light.
+    list.push(marks, paint_mark(x0:24, y0:24, x1:368, y1:200, index:0))
+    list.push(marks, paint_mark(x0:24, y0:24, x1:368, y1:200, index:1))
+    list.push(marks, paint_mark(x0:24, y0:24, x1:368, y1:200, index:2))
+    // Full Cabin Bright.
+    list.push(marks, paint_mark(x0:392, y0:24, x1:736, y1:200, index:3))
+    list.push(marks, paint_mark(x0:392, y0:24, x1:736, y1:200, index:4))
+    list.push(marks, paint_mark(x0:392, y0:24, x1:736, y1:200, index:5))
+    // Sound Mode.
+    list.push(marks, paint_mark(x0:24, y0:220, x1:368, y1:396, index:6))
+    list.push(marks, paint_mark(x0:24, y0:220, x1:368, y1:396, index:7))
+    list.push(marks, gfx2d.arc(a:gfx2d.point(246,258), b:gfx2d.point(350,362), start:210, sweep:120, color:gc(r:255, g:210, b:160), alpha:70, width:20, key:0))
+    list.push(marks, gfx2d.arc(a:gfx2d.point(226,238), b:gfx2d.point(366,382), start:210, sweep:120, color:gc(r:255, g:210, b:160), alpha:45, width:16, key:0))
+    list.push(marks, paint_mark(x0:24, y0:220, x1:368, y1:396, index:8))
+    // Camping mode.
+    list.push(marks, paint_mark(x0:392, y0:220, x1:736, y1:396, index:9))
+    list.push(marks, paint_mark(x0:392, y0:220, x1:736, y1:396, index:11))
+    list.push(marks, paint_mark(x0:392, y0:220, x1:736, y1:396, index:12))
+    // Bottom capsule row using the direct gradient/stroke primitives.
+    var i = 0
+    while i < 4 {
+        let x = 24 + i*182
+        let y = 416
+        let x2 = x + 166
+        let y2 = y + 44
+        var c0 = gc(r:24, g:48, b:64)
+        var cm = gc(r:14, g:25, b:36)
+        var c2 = gc(r:20, g:40, b:55)
+        var ink = gc(r:170, g:235, b:247)
+        if i == 1 {
+            c0 = gc(r:64, g:50, b:30)
+            cm = gc(r:30, g:24, b:16)
+            c2 = gc(r:52, g:40, b:24)
+            ink = gc(r:255, g:232, b:192)
+        } else {
+            if i == 2 {
+                c0 = gc(r:62, g:38, b:38)
+                cm = gc(r:30, g:20, b:20)
+                c2 = gc(r:50, g:30, b:30)
+                ink = gc(r:255, g:220, b:205)
+            } else {
+                if i == 3 {
+                    c0 = gc(r:26, g:56, b:40)
+                    cm = gc(r:14, g:28, b:20)
+                    c2 = gc(r:20, g:46, b:32)
+                    ink = gc(r:200, g:246, b:214)
+                }
+            }
+        }
+        let g = gfx2d.Gradient {
+            start:c0, mid:cm, end:c2,
+            start_alpha:245, mid_alpha:235, end_alpha:245,
+            mid_pos:128, angle:90, radius:22, repeat:0,
+            radial:false, hard:false,
+        }
+        list.push(marks, gfx2d.gradient(a:gfx2d.point(x,y), b:gfx2d.point(x2,y2), paint:g))
+        list.push(marks, gfx2d.stroke(a:gfx2d.point(x,y), b:gfx2d.point(x2,y2), radius:220, width:10, color:ink, alpha:90))
+        i = i + 1
+    }
+    let packed = gfx2d.pack(marks:marks, width:760, height:480)
+    ui.app(title:"TZ Paint Cards", width:760, height:480,
+        initial_state:State { marks:packed, paints:paints }, view:view)
+    return 0
+}

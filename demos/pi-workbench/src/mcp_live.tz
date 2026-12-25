@@ -1,0 +1,11 @@
+// Ordinary builds do not host an MCP endpoint. tz mcp live substitutes
+// this module in memory and keeps the application main and UI state.
+pub fn enabled() -> bool { return false }
+pub fn open(window: i64, expires: i64) -> i64 { return 0 }
+pub fn close(p: i64) -> i64 { return 0 }
+pub fn poll(p: i64, previous: i64) -> i64 { return previous }
+
+pub fn discovery_start() -> i64 { return 0 }
+pub fn discovery_stop(job: i64) -> i64 { return 0 }
+
+pub fn discovery_poll(job: i64) -> i64 { return 0 }

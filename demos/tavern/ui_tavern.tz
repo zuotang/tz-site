@@ -1,0 +1,798 @@
+// TZ Tavern — an HTML/CSS-inspired roleplay chat shell rendered by the
+// native TZ UI. UI-only demo: custom title bar, composer, send/clear and
+// state-driven text work; no network, model, character files or persistence.
+//
+// Native UI scenes are statically shaped. Tabs switch by toggling one
+// page-level hide_empty field per page; each page is still a real static subtree.
+import std.ui
+import std.text
+import std.image
+import std.bytes
+import std.fs
+import std.png
+import std.process
+
+struct State {
+    draft: string
+    send_status: string
+    mira_photo: i64
+    // Body strings only. Each successful send adds a user/Mira pair, so
+    // even indices belong to the user and odd indices belong to Mira.
+    messages: List<string>
+    sent_count: i64
+    scroll_y: i64
+    chats_x: i64
+    characters_x: i64
+    presets_x: i64
+    settings_x: i64
+    nav_y: i64
+    show_chats: i64
+    show_characters: i64
+    show_presets: i64
+    show_settings: i64
+}
+
+enum Event {
+    changed(string)
+    noop
+    send
+    clear
+    tab_chats
+    tab_characters
+    tab_presets
+    tab_settings
+}
+
+pure fn update(state: State, event: Event) -> State {
+    var page = 0
+    match event {
+        changed(value) => {
+            return State { ..state, draft: value, send_status: "Enter" }
+        }
+        noop => {
+            return state
+        }
+        send => {
+            if text.len(state.draft) == 0 {
+                return state
+            }
+            let outgoing = state.draft
+            let next = list<string>()
+            for m in state.messages {
+                if list.push(next, m) == false { return State { ..state, send_status: "Send failed: not enough memory" } }
+            }
+            if list.push(next, outgoing) == false { return State { ..state, send_status: "Send failed: not enough memory" } }
+            if list.push(next, mira_reply(state.sent_count)) == false { return State { ..state, send_status: "Send failed: not enough memory" } }
+            return State { ..state, messages: next, sent_count: state.sent_count + 1, draft: "", send_status: "Enter", scroll_y: 100000 }
+        }
+        clear => {
+            return State { ..state, messages: list<string>(), draft: "", send_status: "Enter" }
+        }
+        tab_chats => { page = 0 }
+        tab_characters => { page = 1 }
+        tab_presets => { page = 2 }
+        tab_settings => { page = 3 }
+    }
+    return State { ..state,
+        chats_x: page_offset(page, 0), characters_x: page_offset(page, 1),
+        presets_x: page_offset(page, 2), settings_x: page_offset(page, 3),
+        nav_y: page * 36,
+        show_chats: page_visible(page, 0), show_characters: page_visible(page, 1),
+        show_presets: page_visible(page, 2), show_settings: page_visible(page, 3)
+    }
+}
+
+// The visible page rests at zero; earlier and later pages wait off to
+// opposite sides. The renderer carries the complete subtree during the slide.
+pure fn page_offset(active: i64, page: i64) -> i64 {
+    if page < active { return -16 }
+    if page > active { return 16 }
+    return 0
+}
+
+pure fn page_visible(active: i64, page: i64) -> i64 {
+    if active == page { return 1 }
+    return 0
+}
+
+// The purple tile remains visible when running without the optional PNG asset.
+pure fn mira_avatar(state: State) -> View {
+    return ui.box(
+        width: Size.fixed(34.0), height: Size.fixed(34.0), padding: ui.insets_all(2.0),
+        background: ui.rgb(164, 132, 255), radius: 11.0,
+        child: ui.image(source: state.mira_photo, width: Size.fixed(30.0), height: Size.fixed(30.0)))
+}
+
+
+
+pure fn sidebar(state: State) -> View {
+    return ui.box(
+        width: Size.fixed(160.0),
+        height: Size.fill,
+        padding: ui.insets_all(14.0),
+        background: ui.rgb(18, 22, 31),
+        radius: 18.0,
+        shadow_color: ui.rgb(0, 0, 0),
+        shadow_opacity: 0.86,
+        shadow_blur: 12.0,
+        shadow_offset_x: 5.0,
+        shadow_offset_y: 7.0,
+        border: ui.rgb(47, 54, 72),
+        border_width: 1.0,
+        child: ui.column(
+            width: Size.fill,
+            height: Size.fill,
+            align: Align.start,
+            justify: Justify.start,
+            gap: 6.0,
+            children: [
+                ui.text(value: "TZ TAVERN", style: TextStyle { size: 13.0, weight: FontWeight.bold, color: ui.rgb(232, 236, 246) }),
+                ui.text(value: "WORKSPACE", style: TextStyle { size: 10.0, weight: FontWeight.bold, color: ui.rgb(94, 104, 128) }, padding: ui.insets_all(4.0)),
+                ui.stack(width: Size.fixed(132.0), height: Size.fixed(138.0), children: [
+                ui.column(width: Size.fixed(120.0), height: Size.fixed(138.0), gap: 6.0, children: [
+                ui.button(
+                    text: "Chats",
+                    event: Event.tab_chats,
+                    width: Size.fixed(120.0),
+                    height: Size.fixed(30.0),
+                    style: TextStyle { size: 12.0, weight: FontWeight.bold, color: ui.rgb(232, 236, 246) },
+                    padding: ui.insets_all(8.0),
+                    styles: Styles {
+                        base: Deco { background: ui.rgb(18, 22, 31), border: ui.rgb(47, 54, 72), radius: 8.0 },
+                        hover: Deco { background: ui.rgb(24, 28, 39), border: ui.rgb(244, 176, 94) },
+                        pressed: Deco { background: ui.rgb(21, 24, 34), border: ui.rgb(214, 154, 82) }
+                    },
+                    border_width: 1.0,
+                ),
+                ui.button(
+                    text: "Characters",
+                    event: Event.tab_characters,
+                    width: Size.fixed(120.0),
+                    height: Size.fixed(30.0),
+                    style: TextStyle { size: 12.0, weight: FontWeight.bold, color: ui.rgb(232, 236, 246) },
+                    padding: ui.insets_all(8.0),
+                    styles: Styles {
+                        base: Deco { background: ui.rgb(18, 22, 31), border: ui.rgb(47, 54, 72), radius: 8.0 },
+                        hover: Deco { background: ui.rgb(24, 28, 39), border: ui.rgb(244, 176, 94) },
+                        pressed: Deco { background: ui.rgb(21, 24, 34), border: ui.rgb(214, 154, 82) }
+                    },
+                    border_width: 1.0,
+                ),
+                ui.button(
+                    text: "Presets",
+                    event: Event.tab_presets,
+                    width: Size.fixed(120.0),
+                    height: Size.fixed(30.0),
+                    style: TextStyle { size: 12.0, weight: FontWeight.bold, color: ui.rgb(232, 236, 246) },
+                    padding: ui.insets_all(8.0),
+                    styles: Styles {
+                        base: Deco { background: ui.rgb(18, 22, 31), border: ui.rgb(47, 54, 72), radius: 8.0 },
+                        hover: Deco { background: ui.rgb(24, 28, 39), border: ui.rgb(244, 176, 94) },
+                        pressed: Deco { background: ui.rgb(21, 24, 34), border: ui.rgb(214, 154, 82) }
+                    },
+                    border_width: 1.0,
+                ),
+                ui.button(
+                    text: "Settings",
+                    event: Event.tab_settings,
+                    width: Size.fixed(120.0),
+                    height: Size.fixed(30.0),
+                    style: TextStyle { size: 12.0, weight: FontWeight.bold, color: ui.rgb(232, 236, 246) },
+                    padding: ui.insets_all(8.0),
+                    styles: Styles {
+                        base: Deco { background: ui.rgb(18, 22, 31), border: ui.rgb(47, 54, 72), radius: 8.0 },
+                        hover: Deco { background: ui.rgb(24, 28, 39), border: ui.rgb(244, 176, 94) },
+                        pressed: Deco { background: ui.rgb(21, 24, 34), border: ui.rgb(214, 154, 82) }
+                    },
+                    border_width: 1.0,
+                ),
+                ]),
+                ui.row(width: Size.fill, height: Size.fixed(30.0), justify: Justify.end, align: Align.center, children: [
+                    ui.box(width: Size.fixed(4.0), height: Size.fixed(18.0), radius: 2.0,
+                        background: ui.rgb(244, 176, 94), border_width: 0.0,
+                        translate_y: state.nav_y, transition_kind: "quick_spring",
+                        child: ui.text(value: ""))
+                ])
+                ]),
+                ui.text(value: "UI only", style: TextStyle { size: 10.0, weight: FontWeight.normal, color: ui.rgb(94, 104, 128) }, padding: ui.insets_all(4.0))
+            ]
+        )
+    )
+}
+
+pure fn topbar() -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(76.0), opacity: 236,
+        child: ui.stack(width: Size.fill, height: Size.fill, children: [
+            ui.box(width: Size.fill, height: Size.fill,
+                background: ui.rgb(24, 28, 39), border_width: 0.0, radius: 16.0,
+                child: ui.box(width: Size.fixed(152.0), height: Size.fill,
+                    background: ui.rgb(51, 42, 74), border_width: 0.0, radius: 16.0,
+                    child: ui.text(value: " "))),
+            ui.box(
+                width: Size.fill,
+                height: Size.fill,
+                padding: ui.insets_all(15.0),
+                backdrop_blur: 20.0,
+                radius: 16.0,
+                border: ui.rgb(47, 54, 72),
+                border_width: 1.0,
+                child: ui.row(
+                    width: Size.fill,
+                    height: Size.fill,
+                    align: Align.center,
+                    justify: Justify.space_between,
+                    gap: 12.0,
+                    children: [
+                        ui.column(
+                            width: Size.auto,
+                            gap: 4.0,
+                            align: Align.start,
+                            justify: Justify.center,
+                            children: [
+                                ui.text(value: "Midnight Tavern", style: TextStyle { size: 20.0, weight: FontWeight.bold, color: ui.rgb(232, 236, 246) }),
+                                ui.text(value: "Chapter 03 · The Lantern Room", style: TextStyle { size: 11.0, weight: FontWeight.normal, color: ui.rgb(94, 104, 128) })
+                            ]
+                        ),
+                        ui.row(
+                            width: Size.auto,
+                            gap: 8.0,
+                            align: Align.center,
+                            children: [
+                                ui.text(value: "LOCAL UI", style: TextStyle { size: 11.0, weight: FontWeight.bold, color: ui.rgb(110, 210, 158) }),
+                                ui.button(
+                                    text: "New chat",
+                                    event: Event.clear,
+                                    style: TextStyle { size: 12.0, weight: FontWeight.bold, color: ui.rgb(232, 236, 246) },
+                                    padding: ui.insets_all(9.0),
+                                    styles: Styles {
+                                        base: Deco { background: ui.rgb(30, 35, 48), border: ui.rgb(47, 54, 72), radius: 9.0 },
+                                        hover: Deco { border: ui.rgb(244, 176, 94) },
+                                        pressed: Deco { background: ui.rgb(26, 30, 42), border: ui.rgb(214, 154, 82) }
+                                    },
+                                    border_width: 1.0,
+                                )
+                            ]
+                        )
+                    ]
+                )
+            )
+        ]))
+}
+
+
+pure fn composer(state: State) -> View {
+    return ui.box(
+        width: Size.fill,
+        padding: ui.insets_all(12.0),
+        background: ui.rgb(30, 35, 48),
+        radius: 14.0,
+        border: ui.rgb(47, 54, 72),
+        border_width: 1.0,
+        child: ui.column(
+            width: Size.fill,
+            gap: 9.0,
+            children: [
+                ui.row(
+                    width: Size.fill,
+                    justify: Justify.space_between,
+                    align: Align.center,
+                    children: [
+                        ui.text(value: "MESSAGE", style: TextStyle { size: 11.0, weight: FontWeight.bold, color: ui.rgb(94, 104, 128) }),
+                        ui.text(value: state.send_status, style: TextStyle { size: 10.0, weight: FontWeight.normal, color: ui.rgb(94, 104, 128) })
+                    ]
+                ),
+                ui.input(
+                    value: state.draft,
+                    event: Event.changed,
+                    submit: Event.send,
+                    width: Size.fill,
+                    placeholder: "Say something to Mira...",
+                    max_len: 2000,
+                    style: TextStyle { size: 13.0, weight: FontWeight.normal, color: ui.rgb(232, 236, 246) },
+                    padding: ui.insets_all(12.0),
+                    styles: Styles {
+                        base: Deco { background: ui.rgb(16, 19, 27), border: ui.rgb(47, 54, 72), radius: 10.0 },
+                        hover: Deco { border: ui.rgb(164, 132, 255) },
+                        pressed: Deco { background: ui.rgb(14, 16, 23), border: ui.rgb(144, 116, 224) },
+                        focus: Deco { border: ui.rgb(244, 176, 94) }
+                    },
+                    border_width: 1.0,
+                    focus_border_width: 1.0,
+                    caret_color: ui.rgb(244, 176, 94),
+                    placeholder_color: ui.rgb(94, 104, 128)
+                ),
+                ui.row(
+                    width: Size.fill,
+                    justify: Justify.space_between,
+                    align: Align.center,
+                    gap: 10.0,
+                    children: [
+                        ui.row(
+                            width: Size.auto,
+                            gap: 7.0,
+                            align: Align.center,
+                            children: [
+                                ui.text(value: "/scene", style: TextStyle { size: 10.0, weight: FontWeight.bold, color: ui.rgb(143, 154, 178) }, padding: ui.insets_all(6.0), background: ui.rgb(24, 28, 39), radius: 8.0, border: ui.rgb(47, 54, 72), border_width: 1.0),
+                                ui.text(value: "/ooc", style: TextStyle { size: 10.0, weight: FontWeight.bold, color: ui.rgb(143, 154, 178) }, padding: ui.insets_all(6.0), background: ui.rgb(24, 28, 39), radius: 8.0, border: ui.rgb(47, 54, 72), border_width: 1.0),
+                                ui.text(value: "turns", style: TextStyle { size: 10.0, weight: FontWeight.bold, color: ui.rgb(143, 154, 178) }, padding: ui.insets_all(6.0), background: ui.rgb(24, 28, 39), radius: 8.0, border: ui.rgb(47, 54, 72), border_width: 1.0),
+                                ui.text(value: "local", style: TextStyle { size: 10.0, weight: FontWeight.bold, color: ui.rgb(244, 176, 94) }, padding: ui.insets_all(6.0))
+                            ]
+                        ),
+                        ui.row(
+                            width: Size.auto,
+                            gap: 8.0,
+                            align: Align.center,
+                            children: [
+                                ui.button(
+                                    text: "Clear",
+                                    event: Event.clear,
+                                    style: TextStyle { size: 12.0, weight: FontWeight.bold, color: ui.rgb(143, 154, 178) },
+                                    padding: ui.insets_all(9.0),
+                                    styles: Styles {
+                                        base: Deco { background: ui.rgb(30, 35, 48), border: ui.rgb(47, 54, 72), radius: 9.0 },
+                                        hover: Deco { border: ui.rgb(244, 176, 94) },
+                                        pressed: Deco { background: ui.rgb(26, 30, 42), border: ui.rgb(214, 154, 82) }
+                                    },
+                                    border_width: 1.0,
+                                ),
+                                ui.button(
+                                    text: "Send",
+                                    event: Event.send,
+                                    width: Size.fixed(118.0),
+                                    style: TextStyle { size: 13.0, weight: FontWeight.bold, color: ui.rgb(12, 14, 20) },
+                                    padding: ui.insets_all(10.0),
+                                    styles: Styles {
+                                        base: Deco { background: ui.rgb(244, 176, 94), border: ui.rgb(244, 176, 94), radius: 9.0 },
+                                        hover: Deco { background: ui.rgb(255, 202, 126) },
+                                        pressed: Deco { background: ui.rgb(224, 177, 110), border: ui.rgb(214, 154, 82) }
+                                    },
+                                    border_width: 1.0,
+                                )
+                            ]
+                        )
+                    ]
+                )
+            ]
+        )
+    )
+}
+
+
+pure fn characters_page(state: State) -> View {
+    return ui.box(
+        translate_x: state.characters_x, transition_ms: 190, transition_easing: "out",
+        hide_empty: state.show_characters,
+        width: Size.fill,
+        height: Size.fill,
+        padding: ui.insets_all(22.0),
+        background: ui.rgb(24, 28, 39),
+        radius: 16.0,
+        border: ui.rgb(47, 54, 72),
+        border_width: 1.0,
+        child: ui.column(
+            width: Size.fill,
+            height: Size.fill,
+            gap: 14.0,
+            align: Align.stretch,
+            justify: Justify.start,
+            children: [
+                ui.text(value: "Characters", style: TextStyle { size: 22.0, weight: FontWeight.bold, color: ui.rgb(232, 236, 246) }),
+                ui.text(value: "People who can step into the lantern room.", style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(143, 154, 178) }),
+                ui.box(
+                    padding: ui.insets_all(16.0),
+                    background: ui.rgb(30, 35, 48),
+                    radius: 14.0,
+                    border: ui.rgb(47, 54, 72),
+                    border_width: 1.0,
+                    child: ui.column(
+                        gap: 5.0,
+                        children: [
+                            ui.text(value: "MIRA", style: TextStyle { size: 10.0, weight: FontWeight.bold, color: ui.rgb(244, 176, 94) }),
+                            ui.text(value: "Tavern Keeper", style: TextStyle { size: 16.0, weight: FontWeight.bold, color: ui.rgb(232, 236, 246) }),
+                            ui.text(value: "Keeps the lantern room warm and remembers every story.", style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(143, 154, 178) }),
+                            ui.text(value: "Trust +1  ·  Rain outside", style: TextStyle { size: 11.0, weight: FontWeight.normal, color: ui.rgb(164, 132, 255) })
+                        ]
+                    )
+                ),
+                ui.box(
+                    padding: ui.insets_all(16.0),
+                    background: ui.rgb(30, 35, 48),
+                    radius: 14.0,
+                    border: ui.rgb(47, 54, 72),
+                    border_width: 1.0,
+                    child: ui.column(
+                        gap: 5.0,
+                        children: [
+                            ui.text(value: "THE LANTERN ROOM", style: TextStyle { size: 10.0, weight: FontWeight.bold, color: ui.rgb(110, 210, 158) }),
+                            ui.text(value: "Private booth, low fire, one brass key.", style: TextStyle { size: 13.0, weight: FontWeight.normal, color: ui.rgb(232, 236, 246) }),
+                            ui.text(value: "The room changes when the story does.", style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(143, 154, 178) })
+                        ]
+                    )
+                )
+            ]
+        )
+    )
+}
+
+pure fn presets_page(state: State) -> View {
+    return ui.box(
+        translate_x: state.presets_x, transition_ms: 190, transition_easing: "out",
+        hide_empty: state.show_presets,
+        width: Size.fill,
+        height: Size.fill,
+        padding: ui.insets_all(22.0),
+        background: ui.rgb(24, 28, 39),
+        radius: 16.0,
+        border: ui.rgb(47, 54, 72),
+        border_width: 1.0,
+        child: ui.column(
+            width: Size.fill,
+            height: Size.fill,
+            gap: 14.0,
+            align: Align.stretch,
+            justify: Justify.start,
+            children: [
+                ui.text(value: "Presets", style: TextStyle { size: 22.0, weight: FontWeight.bold, color: ui.rgb(232, 236, 246) }),
+                ui.text(value: "Starting moods for the same room.", style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(143, 154, 178) }),
+                ui.box(
+                    padding: ui.insets_all(16.0),
+                    background: ui.rgb(30, 35, 48),
+                    radius: 14.0,
+                    border: ui.rgb(244, 176, 94),
+                    border_width: 1.0,
+                    child: ui.column(
+                        gap: 5.0,
+                        children: [
+                            ui.text(value: "LANTERN ROOM", style: TextStyle { size: 10.0, weight: FontWeight.bold, color: ui.rgb(244, 176, 94) }),
+                            ui.text(value: "Rain, low fire, private booth", style: TextStyle { size: 15.0, weight: FontWeight.bold, color: ui.rgb(232, 236, 246) }),
+                            ui.text(value: "Mira speaks in short, careful lines.", style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(143, 154, 178) })
+                        ]
+                    )
+                ),
+                ui.box(
+                    padding: ui.insets_all(16.0),
+                    background: ui.rgb(30, 35, 48),
+                    radius: 14.0,
+                    border: ui.rgb(47, 54, 72),
+                    border_width: 1.0,
+                    child: ui.column(
+                        gap: 5.0,
+                        children: [
+                            ui.text(value: "NIGHT MARKET", style: TextStyle { size: 10.0, weight: FontWeight.bold, color: ui.rgb(110, 210, 158) }),
+                            ui.text(value: "Lanterns, spice, crowded stalls", style: TextStyle { size: 15.0, weight: FontWeight.bold, color: ui.rgb(232, 236, 246) }),
+                            ui.text(value: "A louder scene with faster turns.", style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(143, 154, 178) })
+                        ]
+                    )
+                )
+            ]
+        )
+    )
+}
+
+pure fn settings_page(state: State) -> View {
+    return ui.box(
+        translate_x: state.settings_x, transition_ms: 190, transition_easing: "out",
+        hide_empty: state.show_settings,
+        width: Size.fill,
+        height: Size.fill,
+        padding: ui.insets_all(22.0),
+        background: ui.rgb(24, 28, 39),
+        radius: 16.0,
+        border: ui.rgb(47, 54, 72),
+        border_width: 1.0,
+        child: ui.column(
+            width: Size.fill,
+            height: Size.fill,
+            gap: 14.0,
+            align: Align.stretch,
+            justify: Justify.start,
+            children: [
+                ui.text(value: "Settings", style: TextStyle { size: 22.0, weight: FontWeight.bold, color: ui.rgb(232, 236, 246) }),
+                ui.text(value: "UI-only preview. Tab state stays local.", style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(143, 154, 178) }),
+                ui.box(
+                    padding: ui.insets_all(16.0),
+                    background: ui.rgb(30, 35, 48),
+                    radius: 14.0,
+                    border: ui.rgb(47, 54, 72),
+                    border_width: 1.0,
+                    child: ui.column(
+                        gap: 8.0,
+                        children: [
+                            ui.text(value: "STREAMING REVEAL", style: TextStyle { size: 10.0, weight: FontWeight.bold, color: ui.rgb(164, 132, 255) }),
+                            ui.text(value: "On  ·  text arrives line by line", style: TextStyle { size: 13.0, weight: FontWeight.normal, color: ui.rgb(232, 236, 246) }),
+                            ui.text(value: "SAFETY FILTER", style: TextStyle { size: 10.0, weight: FontWeight.bold, color: ui.rgb(110, 210, 158) }),
+                            ui.text(value: "On  ·  keep the scene gentle", style: TextStyle { size: 13.0, weight: FontWeight.normal, color: ui.rgb(232, 236, 246) }),
+                            ui.text(value: "THEME", style: TextStyle { size: 10.0, weight: FontWeight.bold, color: ui.rgb(244, 176, 94) }),
+                            ui.text(value: "Midnight  ·  amber accent", style: TextStyle { size: 13.0, weight: FontWeight.normal, color: ui.rgb(232, 236, 246) })
+                        ]
+                    )
+                ),
+                ui.text(value: "No network, model or persistence is attached.", style: TextStyle { size: 11.0, weight: FontWeight.normal, color: ui.rgb(94, 104, 128) })
+            ]
+        )
+    )
+}
+
+pure fn titlebar() -> View {
+    return ui.box(
+        width: Size.fill,
+        height: Size.fixed(40.0),
+        padding: ui.insets_lr(14.0, 6.0),
+        background: ui.rgb(18, 22, 31),
+        border_width: 0.0,
+        window_drag: true,
+        child: ui.row(
+            width: Size.fill,
+            height: Size.fill,
+            align: Align.center,
+            justify: Justify.space_between,
+            gap: 10.0,
+            children: [
+                ui.row(
+                    width: Size.auto,
+                    gap: 8.0,
+                    align: Align.center,
+                    children: [
+                        ui.box(
+                            width: Size.fixed(8.0),
+                            height: Size.fixed(8.0),
+                            background: ui.rgb(244, 176, 94),
+                            border_width: 0.0,
+                            radius: 4.0,
+                            child: ui.text(value: " ", style: TextStyle { size: 9.0, weight: FontWeight.normal, color: ui.rgb(244, 176, 94) })
+                        ),
+                        ui.text(value: "TZ TAVERN", style: TextStyle { size: 12.0, weight: FontWeight.bold, color: ui.rgb(232, 236, 246) }),
+                        ui.text(value: "Midnight Tavern", style: TextStyle { size: 11.0, weight: FontWeight.normal, color: ui.rgb(94, 104, 128) })
+                    ]
+                ),
+                ui.row(
+                    width: Size.auto,
+                    gap: 2.0,
+                    align: Align.center,
+                    children: [
+                        ui.button(
+                            text: "-",
+                            window_action: WindowAction.minimize,
+                            width: Size.fixed(34.0),
+                            height: Size.fixed(28.0),
+                            padding: ui.insets_all(4.0),
+                            styles: Styles {
+                                base: Deco { background: ui.rgb(18, 22, 31), border: ui.rgb(18, 22, 31), radius: 6.0 },
+                                hover: Deco { background: ui.rgb(40, 46, 62), border: ui.rgb(47, 54, 72) },
+                                pressed: Deco { background: ui.rgb(35, 40, 54), border: ui.rgb(41, 47, 63) }
+                            },
+                            border_width: 0.0,
+                            style: TextStyle { size: 13.0, weight: FontWeight.bold, color: ui.rgb(143, 154, 178) },
+                        ),
+                        ui.button(
+                            text: "□",
+                            window_action: WindowAction.maximize,
+                            width: Size.fixed(34.0),
+                            height: Size.fixed(28.0),
+                            padding: ui.insets_all(4.0),
+                            styles: Styles {
+                                base: Deco { background: ui.rgb(18, 22, 31), border: ui.rgb(18, 22, 31), radius: 6.0 },
+                                hover: Deco { background: ui.rgb(40, 46, 62), border: ui.rgb(47, 54, 72) },
+                                pressed: Deco { background: ui.rgb(35, 40, 54), border: ui.rgb(41, 47, 63) }
+                            },
+                            border_width: 0.0,
+                            style: TextStyle { size: 12.0, weight: FontWeight.bold, color: ui.rgb(143, 154, 178) },
+                        ),
+                        ui.button(
+                            text: "×",
+                            window_action: WindowAction.close,
+                            width: Size.fixed(34.0),
+                            height: Size.fixed(28.0),
+                            padding: ui.insets_all(4.0),
+                            styles: Styles {
+                                base: Deco { background: ui.rgb(18, 22, 31), border: ui.rgb(18, 22, 31), radius: 6.0 },
+                                hover: Deco { background: ui.rgb(164, 62, 74), border: ui.rgb(164, 62, 74) },
+                                pressed: Deco { background: ui.rgb(144, 54, 65), border: ui.rgb(144, 54, 65) }
+                            },
+                            border_width: 0.0,
+                            style: TextStyle { size: 14.0, weight: FontWeight.bold, color: ui.rgb(143, 154, 178) },
+                        )
+                    ]
+                )
+            ]
+        )
+    )
+}
+
+pure fn mira_reply(n: i64) -> string {
+    match n % 4 {
+        0 => { return "The lanterns dim as I lean closer. Go on, traveler - the night is young." }
+        1 => { return "A fine story. The rain always loosens tongues around here." }
+        2 => { return "I refilled your mug while you spoke. The tavern keeps its own secrets." }
+        3 => { return "Then you heard correctly. Every traveler leaves one story behind." }
+    }
+    return "Sit. I will pour something warm."
+}
+
+
+
+pure fn view(state: State) -> View {
+    return ui.box(
+        width: Size.fill,
+        height: Size.fill,
+        background: ui.rgb(30, 35, 47),
+        border_width: 0.0,
+        child: ui.column(
+            width: Size.fill,
+            height: Size.fill,
+            gap: 0.0,
+            align: Align.stretch,
+            justify: Justify.start,
+            children: [
+                titlebar(),
+                ui.box(
+                    width: Size.fill,
+                    height: Size.fill,
+                    padding: ui.insets_all(12.0),
+                    border_width: 0.0,
+                    child: ui.row(
+                        width: Size.fill,
+                        height: Size.fill,
+                        gap: 10.0,
+                        align: Align.stretch,
+                        justify: Justify.start,
+                        children: [
+                            sidebar(state),
+                            ui.column(
+                                width: Size.fill,
+                                height: Size.fill,
+                                gap: 12.0,
+                                align: Align.stretch,
+                                justify: Justify.start,
+                                children: [
+                                    ui.stack(
+                                        width: Size.fill,
+                                        height: Size.fill,
+                                        children: [
+                                            ui.box(
+        translate_x: state.chats_x, transition_ms: 190, transition_easing: "out",
+        hide_empty: state.show_chats,
+        width: Size.fill,
+        height: Size.fill,
+        child: ui.column(
+            width: Size.fill,
+            height: Size.fill,
+            gap: 12.0,
+            align: Align.stretch,
+            justify: Justify.start,
+            children: [
+                topbar(),
+                ui.box(
+                    width: Size.fill,
+                    height: Size.fill,
+                    padding: ui.insets_all(13.0),
+                    background: ui.rgb(24, 28, 39),
+                    radius: 16.0,
+                    border: ui.rgb(47, 54, 72),
+                    border_width: 1.0,
+                    child: ui.column(
+                        width: Size.fill,
+                        height: Size.fill,
+                        gap: 11.0,
+                        children: [
+                            ui.row(
+                                width: Size.fill,
+                                justify: Justify.space_between,
+                                align: Align.center,
+                                children: [
+                                    ui.text(value: "LIVE SCENE", style: TextStyle { size: 11.0, weight: FontWeight.bold, color: ui.rgb(94, 104, 128) }),
+                                    ui.text(value: "3 MESSAGES", style: TextStyle { size: 11.0, weight: FontWeight.bold, color: ui.rgb(94, 104, 128) }, padding: ui.insets_all(6.0), background: ui.rgb(30, 35, 48), radius: 8.0, border: ui.rgb(47, 54, 72), border_width: 1.0)
+                                ]
+                            ),
+                            ui.scroll(
+                                width: Size.fill,
+                                height: Size.fill,
+                                offset: state.scroll_y,
+                                child: ui.column(
+                                    width: Size.fill,
+                                    gap: 13.0,
+                                    padding: ui.insets_all(4.0),
+                                    children: [
+                                        ui.row(
+                                            width: Size.fill,
+                                            justify: Justify.center,
+                                            children: [
+                                                ui.text(value: "TODAY  ·  THE LANTERN ROOM", style: TextStyle { size: 10.0, weight: FontWeight.bold, color: ui.rgb(94, 104, 128) })
+                                            ]
+                                        ),
+                                        ui.for(
+                                            each: "m",
+                                            index: "i",
+                                            key: i,
+                                            items: state.messages,
+                                            gap: 12.0,
+                                            child: ui.column(width: Size.fill, gap: 12.0, children: [
+                                                ui.if(
+                                                    condition: i % 2 == 0,
+                                                    child: ui.row(width: Size.fill, justify: Justify.end, children: [
+                                                        ui.box(width: Size.fixed(300.0), padding: ui.insets_all(13.0), background: ui.rgb(57, 45, 86), radius: 14.0,
+                                                            translate_y: 0, transform_origin: "right center", transition_kind: "scroll_reveal", transition_ms: 280,
+                                                            child: ui.text(value: m, width: Size.fixed(274.0)))
+                                                    ])
+                                                ),
+                                                ui.if(
+                                                    condition: i % 2 == 1,
+                                                    child: ui.row(width: Size.auto, align: Align.start, gap: 10.0,
+                                                        translate_y: 0, transform_origin: "left center", transition_kind: "scroll_reveal", transition_ms: 280, children: [
+                                                        mira_avatar(state),
+                                                        ui.box(width: Size.fixed(300.0), padding: ui.insets_all(13.0), background: ui.rgb(30, 35, 48), radius: 14.0,
+                                                            child: ui.text(value: m, width: Size.fixed(274.0)))
+                                                    ])
+                                                )
+                                            ])
+                                        )
+                                    ]
+                                )
+                            ),
+                            composer(state)
+                        ]
+                    )
+                )
+            ]
+        )
+    ),
+                                            characters_page(state),
+                                            presets_page(state),
+                                            settings_page(state)
+                                        ]
+                                    )
+                                ]
+                            )
+                        ]
+                    )
+                )
+            ]
+        )
+    )
+}
+
+// User override: read mira.png once beside the executable. The encoded
+// bytes belong to the GC; UI owns the decoded handle after ui.app starts.
+fn decode_mira_png(raw: string) -> i64 {
+    let data = bytes.from_text(raw)
+    let size = bytes.len(data)
+    if size > 1048576 { return 0 }
+    let addr = bytes.addr(data)
+    let dims = png.dimensions(addr, size)
+    if dims == 0 { return 0 }
+    let height = dims >> 32
+    let width = dims - (height << 32)
+    if width > 1024 { return 0 }
+    if height > 1024 { return 0 }
+    return image.decode_scaled(data_addr: addr, data_len: size, max_width: 128, max_height: 128)
+}
+
+fn main() -> i64 {
+    var photo = 0
+    let pid = process.id()
+    let location = process.path(pid: pid)
+    match location {
+        ok(exe) => {
+            let dir = fs.path_dir(exe)
+            let path = fs.path_join(base: dir, name: "mira.png")
+            // One extra byte distinguishes oversized files without a second read.
+            let file = fs.read_at(path: path, offset: 0, max: 1048577)
+            match file {
+                ok(raw) => { photo = decode_mira_png(raw) }
+                err(_) => {}
+            }
+        }
+        err(_) => {}
+    }
+    ui.app(
+        title: "TZ Tavern",
+        width: 1100,
+        height: 730,
+        window_mode: WindowMode.custom,
+        resizable: true,
+        initial_state: State { draft: "", send_status: "Enter", mira_photo: photo, messages: list<string>(), sent_count: 0, scroll_y: 0, chats_x: 0, characters_x: 16, presets_x: 16, settings_x: 16, nav_y: 0, show_chats: 1, show_characters: 0, show_presets: 0, show_settings: 0 },
+        update: update,
+        view: view
+    )
+    return 0
+}

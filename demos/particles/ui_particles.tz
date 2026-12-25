@@ -1,0 +1,81 @@
+// TZ native GPU particle gallery.
+// Run: tz run examples/ui_particles.tz --gpu
+// A nonzero trigger starts the emitter; changing it restarts the effect.
+// Zero stops it. All coordinates below are logical client pixels.
+import std.ui
+
+struct State {
+    burst: i64
+    snow: i64
+    coins: i64
+}
+
+enum Event {
+    fire_burst
+    toggle_snow
+    send_coins
+}
+
+pure fn update(state: State, event: Event) -> State {
+    match event {
+        fire_burst => { return State { ..state, burst: state.burst + 1 } }
+        toggle_snow => {
+            if state.snow == 0 { return State { ..state, snow: 1 } }
+            return State { ..state, snow: 0 }
+        }
+        send_coins => { return State { ..state, coins: state.coins + 1 } }
+    }
+}
+
+pure fn view(state: State) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        ui.box(width: Size.fill, height: Size.fill, background: ui.rgb(12, 17, 29),
+            child: ui.column(width: Size.fill, height: Size.fill, padding: ui.insets_all(22.0), gap: 8.0, children: [
+                ui.row(width: Size.fill, height: Size.fixed(26.0), align: Align.center, gap: 8.0, children: [
+                    ui.box(width: Size.fixed(10.0), height: Size.fixed(10.0), radius: 2.0,
+                        background: ui.rgb(26, 190, 108), child: ui.text(value: "")),
+                    ui.text(value: "PARTICLE LAB", style: TextStyle {size: 19.0, weight: FontWeight.bold, color: ui.rgb(236, 243, 255)})
+                ]),
+                ui.text(value: "Ballistic and target motion from the same native emitter.",
+                    height: Size.fixed(24.0), style: TextStyle {size: 13.0, weight: FontWeight.normal, color: ui.rgb(157, 170, 195)}),
+                ui.row(width: Size.fill, height: Size.fixed(40.0), gap: 10.0, children: [
+                    ui.button(text: "Burst", event: Event.fire_burst, width: Size.fixed(108.0), height: Size.fixed(38.0),
+                        background: ui.rgb(44, 32, 61), border: ui.rgb(108, 73, 128), border_width: 1.0, radius: 9.0),
+                    ui.button(text: "Snow on / off", event: Event.toggle_snow, width: Size.fixed(138.0), height: Size.fixed(38.0),
+                        background: ui.rgb(25, 51, 65), border: ui.rgb(50, 99, 123), border_width: 1.0, radius: 9.0),
+                    ui.button(text: "Send coins", event: Event.send_coins, width: Size.fixed(130.0), height: Size.fixed(38.0),
+                        background: ui.rgb(51, 43, 30), border: ui.rgb(117, 98, 63), border_width: 1.0, radius: 9.0)
+                ]),
+                ui.row(width: Size.fill, height: Size.fixed(220.0), align: Align.center, gap: 14.0, children: [
+                    ui.box(width: Size.fixed(400.0), height: Size.fixed(220.0), radius: 15.0, background: ui.rgb(18, 27, 43),
+                        border: ui.rgb(37, 55, 78), border_width: 1.0, padding: ui.insets_all(16.0),
+                        child: ui.text(value: "EMISSION STAGE",
+                            style: TextStyle {size: 12.0, weight: FontWeight.bold, color: ui.rgb(124, 143, 173)})),
+                    ui.box(width: Size.fixed(138.0), height: Size.fixed(94.0), radius: 14.0, background: ui.rgb(37, 33, 27),
+                        border: ui.rgb(103, 88, 60), border_width: 1.0, padding: ui.insets_all(15.0),
+                        child: ui.column(gap: 5.0, children: [
+                            ui.text(value: "WALLET", style: TextStyle {size: 15.0, weight: FontWeight.bold, color: ui.rgb(226, 217, 197)}),
+                            ui.text(value: "Coin target", style: TextStyle {size: 12.0, weight: FontWeight.normal, color: ui.rgb(166, 153, 130)})
+                        ]))
+                ])
+            ])),
+        ui.particles(trigger: state.burst, mode: "ballistic", count: 28, lifetime_ms: 1000,
+            x: 130.0, y: 255.0, spread_x: 46.0, spread_y: 10.0, velocity_x: 112.0, velocity_y: -205.0,
+            acceleration_x: 13.0, acceleration_y: 165.0, size: 8.0, end_size: 3.0, spin: 1.7, seed: 873,
+            color: ui.rgb(255, 65, 156), end_color: ui.rgb(255, 96, 179), alpha: 1.0, end_alpha: 0.28),
+        ui.particles(trigger: state.snow, mode: "ballistic", count: 120, rate: 66, continuous: true, lifetime_ms: 2350,
+            x: 288.0, y: 152.0, spread_x: 518.0, spread_y: 30.0, velocity_x: -15.0, velocity_y: 64.0,
+            acceleration_y: 8.0, size: 5.0, end_size: 2.0, spin: 0.45, seed: 582,
+            color: ui.rgb(120, 221, 255), end_color: ui.rgb(176, 232, 255), alpha: 0.92, end_alpha: 0.20),
+        ui.particles(trigger: state.coins, mode: "target", count: 22, lifetime_ms: 1000,
+            x: 119.0, y: 257.0, spread_x: 34.0, spread_y: 30.0, target_x: 506.0, target_y: 249.0, curve: 0.16,
+            size: 9.0, end_size: 5.0, spin: 2.2, seed: 319, color: ui.rgb(255, 174, 39),
+            end_color: ui.rgb(255, 220, 78), alpha: 1.0, end_alpha: 0.72)
+    ])
+}
+
+fn main() -> i64 {
+    ui.app(title: "TZ Particle Lab", width: 610, height: 382,
+        initial_state: State { burst: 0, snow: 0, coins: 0 }, view: view, update: update)
+    return 0
+}

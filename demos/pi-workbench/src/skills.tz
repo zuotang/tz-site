@@ -1,0 +1,166 @@
+// skills.tz — discover pi-style SKILL.md bundles and load them on demand.
+//
+// A skill is a directory under `skills_dir=` (default ./skills) containing a
+// SKILL.md whose leading `---` frontmatter declares `name:` and `description:`;
+// the body after the closing `---` holds the full instructions. Like Pi, only the
+// name + short description are advertised (cheaply, into the system prompt); the
+// full body is returned only when the model calls the `skill` tool.
+//
+// Uses only non-blocking fs calls, so it is safe inside the std.ui engine
+// coroutine (workbench) as well as the console agent loop. Loading needs no
+// user approval.
+import config
+import std.fs
+import std.text
+
+const MAX_SKILLS = 32
+const MAX_FILES = 40
+const MAX_LOAD = 12000
+const MAX_DESC = 160
+
+fn root_dir(cfg: string) -> string {
+    var d = config.get(raw: cfg, key: "skills_dir=")
+    if text.len(d) == 0 { d = "skills" }
+    return d
+}
+
+// Returns the value of a `key: value` line from the frontmatter lines, or "".
+fn fm_value(lines: List<string>, key: string) -> string {
+    var i = 0
+    while i < list.len(lines) {
+        let line = list.get_or_zero(lines, i)
+        i = i + 1
+        if text.starts_with(s: line, prefix: key) {
+            return text.trim(text.substr(line, text.len(key), text.len(line)))
+        }
+    }
+    return ""
+}
+
+// Splits the SKILL.md text into (frontmatter lines, body). When the file does not
+// open with `---`, the whole text is treated as the body (empty frontmatter).
+struct Parsed { front: List<string> body: string has_front: bool }
+
+fn parse(src: string) -> Parsed {
+    var out = Parsed { front: list<string>(), body: "", has_front: false }
+    let lines = text.split_lines(s: src)
+    if list.len(lines) == 0 { return out }
+    if text.trim(list.get_or_zero(lines, 0)) != "---" {
+        out.body = src
+        return out
+    }
+    var i = 1
+    var body = list<string>()
+    var closed = false
+    while i < list.len(lines) {
+        let line = list.get_or_zero(lines, i)
+        i = i + 1
+        if closed == false {
+            if text.trim(line) == "---" { closed = true } else { list.push(out.front, line) }
+        } else {
+            list.push(body, line)
+        }
+    }
+    out.has_front = true
+    out.body = text.join(body, "\n")
+    return out
+}
+
+// List every skill directory that contains a readable SKILL.md.
+pub fn advertise(cfg: string, budget: i64) -> string {
+    let root = root_dir(cfg: cfg)
+    if budget <= 0 { return "" }
+    if fs.exists(path: root) == false { return "" }
+    let entries = fs.list_dir(path: root)
+    let head = "\n\nAvailable skills (call the skill tool with the name to load full instructions):\n"
+    var out = head
+    var used = text.len(out)
+    var count = 0
+    var warnings = ""
+    var i = 0
+    while i < list.len(entries) && count < MAX_SKILLS {
+        let dir = list.get_or_zero(entries, i)
+        i = i + 1
+        if dir == "." || dir == ".." { continue }
+        let file = fs.path_join(base: fs.path_join(base: root, name: dir), name: "SKILL.md")
+        if fs.exists(path: file) == false { continue }
+        var raw = ""
+        match fs.read_bytes(path: file) { ok(v) => { raw = v } err(e) => { continue } }
+        if text.len(raw) == 0 { continue }
+        let p = parse(src: raw)
+        var name = fm_value(lines: p.front, key: "name:")
+        if text.len(name) == 0 { name = dir }
+        var desc = fm_value(lines: p.front, key: "description:")
+        if text.len(desc) > MAX_DESC {
+            warnings = "${warnings}\n[Skills warning: skipped ${dir}/SKILL.md: description exceeds 160 bytes.]"
+            continue
+        }
+        let line = text.concat(a: text.concat(a: text.concat(a: "- ", b: name), b: ": "), b: desc)
+        if used + text.len(line) + 1 > budget {
+            warnings = "${warnings}\n[Skills warning: skipped ${dir}/SKILL.md: catalog budget exceeded.]"
+            continue
+        }
+        out = text.concat(a: out, b: line)
+        out = text.concat(a: out, b: "\n")
+        used = used + text.len(line) + 1
+        count = count + 1
+    }
+    if i < list.len(entries) { warnings = "${warnings}\n[Skills warning: discovery limit reached; remaining entries not advertised.]" }
+    if count == 0 { return warnings }
+    return "${out}${warnings}"
+}
+
+// Loads one skill by name: returns its full body plus a manifest of bundled
+// files (paths relative to <skills_dir>/<name>/) for the read/bash tools.
+pub fn load(cfg: string, name: string) -> string {
+    let root = root_dir(cfg: cfg)
+    if text.len(name) == 0 { return "ERROR BAD_INPUT: skill name required" }
+    var index = 0
+    while index < text.len(name) {
+        let c = text.byte(name, index)
+        if (c < 97 || c > 122) && (c < 48 || c > 57) && c != 45 { return "ERROR BAD_INPUT: invalid skill name (use lowercase letters, digits, hyphens)" }
+        index = index + 1
+    }
+    if fs.exists(path: root) == false { return "ERROR NOT_FOUND: skills directory missing" }
+    let entries = fs.list_dir(path: root)
+    var i = 0
+    while i < list.len(entries) {
+        let dir = list.get_or_zero(entries, i)
+        i = i + 1
+        if dir == "." || dir == ".." { continue }
+        let sdir = fs.path_join(base: root, name: dir)
+        let file = fs.path_join(base: sdir, name: "SKILL.md")
+        if fs.exists(path: file) == false { continue }
+        match fs.size(path: file) {
+            ok(n) => { if n > 16384 { return "ERROR TOO_LARGE: SKILL.md exceeds 16384 bytes; no instructions loaded" } }
+            err(e) => { return "ERROR IO: cannot inspect SKILL.md" }
+        }
+        var raw = ""
+        match fs.read_bytes(path: file) { ok(v) => { raw = v } err(e) => { continue } }
+        let p = parse(src: raw)
+        var nm = fm_value(lines: p.front, key: "name:")
+        if text.len(nm) == 0 { nm = dir }
+        if nm != name { continue }
+        let desc = fm_value(lines: p.front, key: "description:")
+        var out = text.concat(a: text.concat(a: text.concat(a: "# Skill: ", b: nm), b: "\n"), b: desc)
+        out = text.concat(a: out, b: "\n\n")
+        var body = p.body
+        if text.len(body) > MAX_LOAD { return "ERROR TOO_LARGE: skill body exceeds 12000 bytes; no instructions loaded" }
+        out = text.concat(a: out, b: text.concat(a: body, b: "\n\nFiles (read or run relative to \""))
+        out = text.concat(a: out, b: text.concat(a: sdir, b: "/\":"))
+        let files = fs.list_dir(path: sdir)
+        var shown = 0
+        var j = 0
+        var listing = ""
+        while j < list.len(files) && shown < MAX_FILES {
+            let f = list.get_or_zero(files, j)
+            j = j + 1
+            if f == "SKILL.md" || f == "." || f == ".." { continue }
+            listing = text.concat(a: listing, b: text.concat(a: "\n- ", b: f))
+            shown = shown + 1
+        }
+        if shown == 0 { listing = text.concat(a: listing, b: "\n- (none)") }
+        return text.concat(a: out, b: listing)
+    }
+    return "ERROR NOT_FOUND: no such skill"
+}

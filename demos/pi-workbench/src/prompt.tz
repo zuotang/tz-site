@@ -1,0 +1,72 @@
+// prompt.tz — system prompt assembly with bounded project context.
+//
+// The base prompt comes from `system=` (with a default) and is extended with
+// the head of `system_file=` (default AGENTS.md) when that file exists. The
+// openai session stores the system prompt in a 1024-byte slot, so the total is
+// clipped at 1023 bytes and the context is cut at a line boundary (no broken
+// UTF-8 sequences).
+import config
+import skills
+import std.text
+
+const BASE_DEFAULT = "You are a coding agent. Inspect the workspace with the provided tools before answering."
+const SYSTEM_CAP = 1023
+
+pub fn build_system(cfg: string) -> string {
+    var out = config.get(raw: cfg, key: "system=")
+    if text.len(out) == 0 { out = BASE_DEFAULT }
+    let ctx_path = context_path(cfg: cfg)
+    let raw = config.load_file(path: ctx_path)
+    if text.len(raw) > 0 {
+        let piece = head_lines(raw: raw, cap: budget(head: out, path: ctx_path, cfg: cfg))
+        let head = text.concat(a: out, b: "\n\nProject context (")
+        let named = text.concat(a: head, b: ctx_path)
+        let intro = text.concat(a: named, b: "):\n")
+        out = text.concat(a: intro, b: piece)
+    }
+    // Advertise skills (name + short description only) with whatever room the
+    // 1023-byte system slot still has; the full body is fetched via the skill tool.
+    var room = SYSTEM_CAP - text.len(out)
+    let budget_cfg = config.get_i64(raw: cfg, key: "skills_advertise=", fallback: 320)
+    if budget_cfg < room { room = budget_cfg }
+    if room > 0 {
+        let block = skills.advertise(cfg: cfg, budget: room)
+        out = text.concat(a: out, b: block)
+    }
+    if text.len(out) > SYSTEM_CAP {
+        out = text.substr(out, 0, SYSTEM_CAP)
+    }
+    return out
+}
+
+fn context_path(cfg: string) -> string {
+    var p = config.get(raw: cfg, key: "system_file=")
+    if text.len(p) == 0 { p = "AGENTS.md" }
+    return p
+}
+
+// budget keeps enough room for the context header ("\n\nProject context (...):\n").
+fn budget(head: string, path: string, cfg: string) -> i64 {
+    var cap = config.get_i64(raw: cfg, key: "context_max=", fallback: 600)
+    if cap <= 0 { cap = 600 }
+    let room = SYSTEM_CAP - text.len(head) - text.len(path) - 24
+    if room <= 0 { return 0 }
+    if cap > room { cap = room }
+    return cap
+}
+
+// head_lines returns the first n bytes of raw, cut back to the previous line
+// break so a multi-byte character is never split.
+fn head_lines(raw: string, cap: i64) -> string {
+    if cap <= 0 { return "" }
+    if text.len(raw) <= cap { return raw }
+    var n = cap
+    var i = cap
+    loop {
+        if i <= 0 { break }
+        if text.byte(raw, i - 1) == 10 { n = i - 1 break }
+        i = i - 1
+    }
+    if n <= 0 { return "" }
+    return text.substr(raw, 0, n)
+}

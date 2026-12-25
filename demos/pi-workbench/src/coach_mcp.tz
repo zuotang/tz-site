@@ -1,0 +1,114 @@
+// One MCP child per task; only the coach.plan tool is callable.
+import std.json
+import std.mcp_stdio
+import std.mem
+import std.process
+import std.text
+import std.time
+
+fn value(raw: string, path: string) -> string {
+    match json.get_str(addr: text.addr(raw), len: text.len(raw), path: path) {
+        ok(s) => { return s }
+        err(e) => {}
+    }
+    return ""
+}
+
+fn catalog_has(raw: string) -> bool {
+    let n = json.arr_len(addr: text.addr(raw), len: text.len(raw), path: "result.tools")
+    var matches = 0
+    var i = 0
+    while i < n {
+        let ordinal = text.from_i64(i)
+        if value(raw, "result.tools.${ordinal}.name") == "coach.plan" { matches = matches + 1 }
+        i = i + 1
+    }
+    return matches == 1
+}
+
+pub struct Session { connection: mcp_stdio.Connection scope: string }
+pub struct Planned { connection: mcp_stdio.Connection plan: string }
+
+pub fn start(program: string) -> Session {
+    let idle = mcp_stdio.idle()
+    let empty = Session { connection: idle, scope: "" }
+    // Correlation only, not a credential. Browser isolation belongs in the provider.
+    let pid = text.from_i64(process.id())
+    let stamp = text.from_i64(time.now())
+    let scope = "tzcoach-${pid}-${stamp}"
+    let args = list<string>()
+    var command = program
+    let npath = text.len(program)
+    if npath >= 5 && text.substr(program, npath - 5, npath) == ".json" {
+        var cfg = ""
+        match json.load(path: program, cap: 8192) {
+            ok(s) => { cfg = s }
+            err(e) => { return empty }
+        }
+        let p = text.addr(cfg)
+        let n = text.len(cfg)
+        if json.obj_len(addr: p, len: n, path_addr: 0, path_len: 0) != 2 { return empty }
+        command = value(cfg, "program")
+        if command == "" { return empty }
+        let count = json.arr_len(addr: p, len: n, path: "args")
+        if count < 0 || count > 8 { return empty }
+        var i = 0
+        while i < count {
+            let ordinal = text.from_i64(i)
+            let item = value(cfg, "args.${ordinal}")
+            if item == "" || text.len(item) > 1024 { return empty }
+            list.push(args, item)
+            i = i + 1
+        }
+    }
+    let session = mcp_stdio.connect(program: command, args: args)
+    let c = session.connection
+    let raw_catalog = session.response
+    if session.error != "" || catalog_has(raw_catalog) == false {
+        mcp_stdio.close(c: c)
+        return empty
+    }
+    return Session { connection: c, scope: scope }
+}
+
+pub fn ask(c: mcp_stdio.Connection, scope: string, round: i64, task: string) -> Planned {
+    let e = json.enc_new(cap: text.len(task) + 128)
+    if e == 0 { return Planned { connection: c, plan: "" } }
+    json.enc_raw(h: e, s: "{\"task_id\":")
+    json.enc_str(h: e, s: scope)
+    json.enc_raw(h: e, s: ",\"task_json\":")
+    json.enc_str(h: e, s: task)
+    json.enc_raw(h: e, s: "}")
+    let payload = json.enc_text(h: e)
+    let called = mcp_stdio.call(c: c, id: round + 2, name: "coach.plan", arguments: payload, timeout_ms: 90000)
+    json.enc_free(h: e)
+    let next = called.connection
+    let empty = Planned { connection: next, plan: "" }
+    let raw = called.response
+    if called.error != "" { return empty }
+    if json.get_bool(addr: text.addr(raw), len: text.len(raw), path: "result.isError") == 1 {
+        return empty
+    }
+    let reply = value(raw, "result.structuredContent.result")
+    let n = text.len(reply)
+    let p = text.addr(reply)
+    if n == 0 || n > 16384 || json.valid(addr: p, len: n) == false { return empty }
+    if json.obj_len(addr: p, len: n, path_addr: 0, path_len: 0) != 2 || value(reply, "task_id") != scope {
+        return empty
+    }
+    let st = json.st_new(addr: p, len: n)
+    let span = mem.alloc(size: 16, flags: 0)
+    var plan = ""
+    if st != 0 && span != 0 && json.locate(st: st, path: "steps", out: span) != 0 {
+        let a = json.r64(span)
+        let b = json.r64(span + 8)
+        if a >= 0 && b <= n && a < b {
+            let items = text.substr(reply, a, b)
+            plan = "{\"steps\":${items}}"
+        }
+    }
+    if st != 0 { mem.free(addr: st, size: 16) }
+    if span != 0 { mem.free(addr: span, size: 16) }
+    return Planned { connection: next, plan: plan }
+}
+

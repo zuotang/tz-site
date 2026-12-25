@@ -1,0 +1,167 @@
+// Streaming Markdown block subset for native chat. Input is an append-only UTF-8
+// prefix within one model response. Published block lists are immutable.
+import std.text
+
+pub struct Block { kind: i64 body: string }
+pub struct Scan {
+    blocks: List<Block>
+    line: i64
+    scanned: i64
+    paragraph: i64
+    fence_char: i64
+    fence_len: i64
+    code: i64
+    failed: bool
+}
+struct Mark { kind: i64 start: i64 fence_char: i64 fence_len: i64 }
+
+pub pure fn begin() -> Scan {
+    return Scan { blocks: list<Block>(), line: 0, scanned: 0, paragraph: -1, fence_char: 0, fence_len: 0, code: 0, failed: false }
+}
+
+pure fn space(ch: i64) -> bool { return ch == 32 || ch == 9 || ch == 13 }
+
+pure fn skip_space(raw: string, at: i64, end: i64) -> i64 {
+    var i = at
+    while i < end && space(text.byte(raw, i)) { i = i + 1 }
+    return i
+}
+
+fn marker(raw: string, at: i64, end: i64) -> Mark {
+    let i = skip_space(raw: raw, at: at, end: end)
+    if i >= end { return Mark { fence_char: 0, fence_len: 0, kind: 0, start: end } }
+    let ch = text.byte(raw, i)
+    if i-at > 3 { return Mark { fence_char: 0, fence_len: 0, kind: 1, start: at } }
+    if ch == 96 || ch == 126 || ch == 35 {
+        var j = i+1
+        while j < end && text.byte(raw, j) == ch { j = j+1 }
+        let run = j-i
+        if ch != 35 && run >= 3 && (ch != 96 || text.index_of(text.substr(raw, j, end), "`") < 0) {
+            return Mark { kind: 7, start: j, fence_char: ch, fence_len: run }
+        }
+        if ch == 35 && run <= 6 && (j == end || space(text.byte(raw, j))) {
+            var kind = 3
+            if run == 1 { kind = 2 }
+            return Mark { fence_char: 0, fence_len: 0, kind: kind, start: skip_space(raw: raw, at: j, end: end) }
+        }
+    }
+    if ch == 62 { return Mark { fence_char: 0, fence_len: 0, kind: 4, start: skip_space(raw: raw, at: i+1, end: end) } }
+    if (ch == 45 || ch == 42 || ch == 43) && i+1 < end && space(text.byte(raw, i+1)) {
+        return Mark { fence_char: 0, fence_len: 0, kind: 5, start: skip_space(raw: raw, at: i+1, end: end) }
+    }
+    var j = i
+    while j < end && j-i < 9 && text.byte(raw, j) >= 48 && text.byte(raw, j) <= 57 { j = j+1 }
+    if j > i && j+1 < end && (text.byte(raw, j) == 46 || text.byte(raw, j) == 41) && space(text.byte(raw, j+1)) {
+        return Mark { fence_char: 0, fence_len: 0, kind: 6, start: i }
+    }
+    return Mark { fence_char: 0, fence_len: 0, kind: 1, start: at }
+}
+
+pure fn closes(raw: string, at: i64, end: i64, scan: Scan) -> bool {
+    let i = skip_space(raw: raw, at: at, end: end)
+    if i-at > 3 { return false }
+    var j = i
+    while j < end && text.byte(raw, j) == scan.fence_char { j = j+1 }
+    return j-i >= scan.fence_len && skip_space(raw: raw, at: j, end: end) == end
+}
+
+fn put(dst: List<Block>, raw: string, start: i64, end: i64, kind: i64) -> bool {
+    var last = end
+    while last > start && (text.byte(raw, last-1) == 10 || text.byte(raw, last-1) == 13) { last = last-1 }
+    if last <= start { return true }
+    var body = text.substr(raw, start, last)
+    if body == "" { return false }
+    if kind == 5 { body = "•  ${body}" }
+    return list.push(dst, Block { kind: kind, body: body })
+}
+
+// Copy row handles at most once per publication, and only if new blocks seal.
+pub fn advance(previous: Scan, raw: string, final: bool) -> Scan {
+    if previous.failed { return previous }
+    var state = previous
+    var added = list<Block>()
+    let end = text.len(raw)
+    var i = state.scanned
+    while i < end {
+        if text.byte(raw, i) == 10 {
+            state = accept(state: state, raw: raw, end: i, next: i+1, added: added)
+        }
+        i = i+1
+    }
+    if final {
+        if state.line < end { state = accept(state: state, raw: raw, end: end, next: end, added: added) }
+        if state.fence_len > 0 {
+            if put(dst: added, raw: raw, start: state.code, end: end, kind: 7) == false { state.failed = true }
+        } else {
+            if state.paragraph >= 0 {
+                if put(dst: added, raw: raw, start: state.paragraph, end: end, kind: 1) == false { state.failed = true }
+            }
+        }
+        state.paragraph = -1
+        state.fence_len = 0
+    }
+    state.scanned = end
+    if list.len(added) > 0 && state.failed == false {
+        let merged = list<Block>()
+        for block in state.blocks {
+            if list.push(merged, block) == false { state.failed = true return state }
+        }
+        for block in added {
+            if list.push(merged, block) == false { state.failed = true return state }
+        }
+        state.blocks = merged
+    }
+    return state
+}
+
+fn accept(state: Scan, raw: string, end: i64, next: i64, added: List<Block>) -> Scan {
+    let at = state.line
+    var out = state
+    out.line = next
+    if state.fence_len > 0 {
+        if closes(raw: raw, at: at, end: end, scan: state) {
+            if put(dst: added, raw: raw, start: state.code, end: at, kind: 7) == false { out.failed = true }
+            out.fence_len = 0
+        }
+        return out
+    }
+    let m = marker(raw: raw, at: at, end: end)
+    if m.kind == 1 {
+        if out.paragraph < 0 { out.paragraph = at }
+        return out
+    }
+    if out.paragraph >= 0 {
+        if put(dst: added, raw: raw, start: out.paragraph, end: at, kind: 1) == false { out.failed = true }
+        out.paragraph = -1
+    }
+    if m.kind == 7 {
+        out.fence_char = m.fence_char
+        out.fence_len = m.fence_len
+        out.code = next
+    } else {
+        if m.kind > 0 {
+            if put(dst: added, raw: raw, start: m.start, end: end, kind: m.kind) == false { out.failed = true }
+        }
+    }
+    return out
+}
+
+pub fn tail(scan: Scan, raw: string) -> Block {
+    let end = text.len(raw)
+    if scan.failed { return Block { kind: 0, body: "" } }
+    if scan.fence_len > 0 {
+        var last = end
+        if closes(raw: raw, at: scan.line, end: end, scan: scan) { last = scan.line }
+        return Block { kind: 7, body: text.substr(raw, scan.code, last) }
+    }
+    if scan.paragraph >= 0 {
+        return Block { kind: 1, body: text.substr(raw, scan.paragraph, end) }
+    }
+    let m = marker(raw: raw, at: scan.line, end: end)
+    if m.kind == 0 || m.kind == 7 { return Block { kind: 0, body: "" } }
+    var body = text.substr(raw, m.start, end)
+    if m.kind == 5 { body = "•  ${body}" }
+    return Block { kind: m.kind, body: body }
+}
+
+pub pure fn empty() -> List<Block> { return list<Block>() }

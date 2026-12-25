@@ -1,0 +1,94 @@
+// LUMEN table: glass surface with fixed-width scrollable columns.
+import std.ui
+import std.text
+import lumen.tokens as tokens
+import lumen.data as data
+import lumen.status as status
+import lumen.button as button
+
+pub pure fn th(label: string, width: f64) -> View {
+    return ui.row(width: Size.fixed(width), height: Size.fill, align: Align.center, children: [
+        ui.text(value: label, width: Size.fill, height: Size.fixed(16.0),
+            style: TextStyle { size: 10.0, weight: FontWeight.semibold,
+                color: ui.rgb(r: 146, g: 157, b: 176) })
+    ])
+}
+
+pub pure fn th_num(label: string, width: f64) -> View {
+    return ui.row(width: Size.fixed(width), height: Size.fill, align: Align.center, justify: Justify.end, children: [
+        ui.text(value: label, width: Size.fill, height: Size.fixed(16.0), align: Align.end,
+            style: TextStyle { size: 10.0, weight: FontWeight.semibold,
+                color: ui.rgb(r: 146, g: 157, b: 176) })
+    ])
+}
+
+pub pure fn td(label: string, width: f64) -> View {
+    return ui.row(width: Size.fixed(width), height: Size.fill, align: Align.center, children: [
+        ui.text(value: label, width: Size.fill, height: Size.fixed(20.0),
+            style: TextStyle { size: 13.5, color: ui.rgb(r: 255, g: 255, b: 255) })
+    ])
+}
+
+pub pure fn td_mono(label: string, width: f64) -> View {
+    return ui.row(width: Size.fixed(width), height: Size.fill, align: Align.center, children: [
+        ui.text(value: label, width: Size.fill, height: Size.fixed(20.0),
+            style: TextStyle { size: 12.0, color: ui.rgb(r: 184, g: 192, b: 207) })
+    ])
+}
+
+pub pure fn td_num(label: string, width: f64) -> View {
+    return ui.row(width: Size.fixed(width), height: Size.fill, align: Align.center, justify: Justify.end, children: [
+        ui.text(value: label, width: Size.fill, height: Size.fixed(20.0), align: Align.end,
+            style: TextStyle { size: 12.0, color: ui.rgb(r: 184, g: 192, b: 207) })
+    ])
+}
+
+pub pure fn crew_cell(initials: string, tone: i64, name: string, width: f64) -> View {
+    return ui.box(width: Size.fixed(width), height: Size.fill, border_width: 0.0,
+        child: ui.row(width: Size.fill, height: Size.fill, gap: 10.0, align: Align.center, children: [
+            data.avatar(initials: initials, tone: tone),
+            ui.text(value: name, width: Size.fill, height: Size.fixed(20.0),
+                style: TextStyle { size: 13.5, color: ui.rgb(r: 255, g: 255, b: 255) })
+        ]))
+}
+
+pub pure fn status_cell(tint: i64, label: string, tone: i64, width: f64) -> View {
+    return ui.box(width: Size.fixed(width), height: Size.fill, border_width: 0.0,
+        child: ui.row(width: Size.fill, height: Size.fill, align: Align.center, children: [
+            status.pill(tint: tint, label: label, tone: tone)
+        ]))
+}
+
+pub pure fn menu_cell(tint: i64, action: Event, width: f64) -> View {
+    return ui.box(width: Size.fixed(width), height: Size.fill, border_width: 0.0,
+        child: ui.row(width: Size.fill, height: Size.fill, align: Align.center, justify: Justify.end, children: [
+            button.icon_sm(symbol: "⋯", description: "行操作", action: action, tint: tint)
+        ]))
+}
+
+pub pure fn table_header(cells: List<View>) -> View {
+    return ui.column(width: Size.auto, gap: 0.0, children: [
+        ui.row(width: Size.auto, height: Size.fixed(46.0), gap: 6.0, align: Align.center,
+            padding: ui.insets_lr(20.0, 20.0), children: cells),
+        ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0,
+            background: ui.rgb(r: 44, g: 50, b: 64), child: ui.text(value: ""))
+    ])
+}
+
+pub pure fn table_row(cells: List<View>) -> View {
+    return ui.row(width: Size.auto, height: Size.fixed(56.0), gap: 6.0, align: Align.center,
+        padding: ui.insets_lr(20.0, 20.0), children: cells)
+}
+
+pub pure fn table(tint: i64, header: View, rows: List<View>, min_width: f64) -> View {
+    return ui.box(width: Size.fill, radius: tokens.R_L, border_width: 0.0, overflow: "hidden",
+        backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+        child: ui.scroll(width: Size.fill, axis: "horizontal", height: Size.auto,
+            child: ui.stack(width: Size.auto, children: [
+                ui.box(width: Size.fixed(min_width), height: Size.fixed(0.0), border_width: 0.0, child: ui.text(value: "")),
+                ui.column(width: Size.fill, gap: 0.0, children: [
+                    header,
+                    ui.column(width: Size.fill, gap: 0.0, children: rows)
+                ])
+            ])))
+}

@@ -1,0 +1,43 @@
+// Background-video helpers: bundled video handle binding and BGRX frame conversion.
+import std.ui
+import std.text
+import std.mem
+import std.image
+import std.resource
+
+pub fn decode_asset(asset_id: u64) -> i64 {
+    let asset = resource.handle(asset_id)
+    return image.decode(data_addr: i64(resource.data(asset)), data_len: i64(resource.size(asset)))
+}
+
+pub fn sibling_path(executable: string) -> string {
+    var i = text.len(executable) - 1
+    loop {
+        if i < 0 { return "bg_video.mp4" }
+        let b = text.byte(executable, i)
+        if b == 47 || b == 92 {
+            return text.concat(text.substr(executable, 0, i + 1), "bg_video.mp4")
+        }
+        i = i - 1
+    }
+    return "bg_video.mp4"
+}
+
+pub fn convert_frame(src: i64, width: i64, height: i64, dst: i64) -> i64 {
+    var y = 0
+    while y < height {
+        var i = 0
+        let a = src + (height - 1 - y) * width * 4
+        let b = dst + y * width * 4
+        while i < width * 4 {
+            let px = mem.read_i64_fast(addr: a + i, len: 8)
+            mem.write_u8_fast(addr: b + i, len: 1, value: (px >> 16) & 255)
+            mem.write_u8_fast(addr: b + i + 1, len: 1, value: (px >> 8) & 255)
+            mem.write_u8_fast(addr: b + i + 2, len: 1, value: px & 255)
+            mem.write_u8_fast(addr: b + i + 3, len: 1, value: 255)
+            i = i + 4
+        }
+        y = y + 1
+    }
+    return 0
+}

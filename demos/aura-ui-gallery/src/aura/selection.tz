@@ -1,0 +1,183 @@
+// AURA selection: segmented control, filter/tag chips and date strip.
+// Multi-select bitmask logic is reused from std.ui_select by applications.
+import std.ui
+import std.text
+import aura.tokens as tokens
+
+pure fn choice_hit(label: string, action: Event) -> View {
+    return ui.button(drag_select: "choice", text: "", semantic_label: label, event: action,
+        width: Size.fill, height: Size.fill, border_width: 0.0, radius: 9.0,
+        background: ui.rgb(r: 250, g: 251, b: 253, dark: ui.rgb(r: 13, g: 20, b: 32)),
+        hover_background: ui.rgb(r: 240, g: 242, b: 247, dark: ui.rgb(r: 24, g: 34, b: 52)))
+}
+
+pure fn segment_title(label: string, selected: bool) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, align: Align.center, children: [
+        ui.if(condition: selected, child: ui.text(value: label, width: Size.fill, height: Size.fill, align: Align.center,
+            style: TextStyle { size: 13.0, weight: FontWeight.semibold, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) })),
+        ui.if(condition: selected == false, child: ui.text(value: label, width: Size.fill, height: Size.fill, align: Align.center,
+            style: TextStyle { size: 13.0, weight: FontWeight.medium, color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) }))
+    ])
+}
+
+// One track and one animated thumb, adapted from tz-controls-preview
+// segment_track: both rows share the same 168 logical pixels and the thumb
+// translates with transition_ms 190. Offsets come from controls.segment_offset.
+pure fn segment_track(offset: i64, thumb_width: f64, targets: View, titles: View) -> View {
+    return ui.box(width: Size.fixed(174.0), height: Size.fixed(36.0), padding: ui.insets_all(3.0),
+        radius: 12.0, border_width: 1.0,
+        background: ui.rgb(r: 250, g: 251, b: 253, dark: ui.rgb(r: 13, g: 20, b: 32)),
+        border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+        child: ui.stack(width: Size.fill, height: Size.fill, children: [
+            targets,
+            ui.box(width: Size.fixed(thumb_width), height: Size.fill, radius: 9.0, border_width: 1.0,
+                border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+                translate_x: offset, drag_thumb: true, transition_ms: 190, transition_easing: "out",
+                background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+                shadow_color: ui.rgb(r: 15, g: 30, b: 60), shadow_opacity: 0.10, shadow_blur: 4.0, shadow_offset_y: 1.0,
+                child: ui.text(value: "")),
+            titles
+        ]))
+}
+
+pub pure fn sliding_two(offset: i64, first: string, second: string, left: Event, right: Event) -> View {
+    return segment_track(offset: offset, thumb_width: 84.0,
+        targets: ui.row(width: Size.fill, height: Size.fill, children: [
+            choice_hit(label: first, action: left), choice_hit(label: second, action: right)
+        ]),
+        titles: ui.row(width: Size.fill, height: Size.fill, children: [
+            segment_title(label: first, selected: offset == 0), segment_title(label: second, selected: offset == 84)
+        ]))
+}
+
+pub pure fn sliding_three(offset: i64, first: string, second: string, third: string,
+        left: Event, middle: Event, right: Event) -> View {
+    return segment_track(offset: offset, thumb_width: 56.0,
+        targets: ui.row(width: Size.fill, height: Size.fill, children: [
+            choice_hit(label: first, action: left),
+            choice_hit(label: second, action: middle),
+            choice_hit(label: third, action: right)
+        ]),
+        titles: ui.row(width: Size.fill, height: Size.fill, children: [
+            segment_title(label: first, selected: offset == 0),
+            segment_title(label: second, selected: offset == 56),
+            segment_title(label: third, selected: offset == 112)
+        ]))
+}
+
+// Static segmented pieces remain for simple layouts without motion state.
+pub pure fn segment(label: string, selected: bool, action: Event) -> View {
+    return ui.stack(width: Size.fill, height: Size.fixed(32.0), children: [
+        ui.if(condition: selected, child: ui.button(drag_select: "choice", text: label, event: action,
+            width: Size.fill, height: Size.fill, border_width: 1.0, radius: 10.0,
+            background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+            border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+            padding: ui.insets_lr(16.0, 16.0),
+            style: TextStyle { size: 13.0, weight: FontWeight.semibold, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) })),
+        ui.if(condition: selected == false, child: ui.button(drag_select: "choice", text: label, event: action,
+            width: Size.fill, height: Size.fill, border_width: 1.0, radius: 10.0,
+            background: ui.rgb(r: 250, g: 251, b: 253, dark: ui.rgb(r: 13, g: 20, b: 32)),
+            border: ui.rgb(r: 250, g: 251, b: 253, dark: ui.rgb(r: 13, g: 20, b: 32)),
+            hover_background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)),
+            padding: ui.insets_lr(16.0, 16.0),
+            style: TextStyle { size: 13.0, weight: FontWeight.medium, color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) }))
+    ])
+}
+
+pub pure fn segmented(entries: List<View>) -> View {
+    return ui.box(width: Size.fill, padding: ui.insets_all(4.0), radius: 13.0, border_width: 1.0,
+        background: ui.rgb(r: 250, g: 251, b: 253, dark: ui.rgb(r: 13, g: 20, b: 32)),
+        border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)),
+        child: ui.row(width: Size.fill, gap: 2.0, children: entries))
+}
+
+pub pure fn filter_chip(label: string, selected: bool, action: Event) -> View {
+    return ui.button(text: label, event: action, width: Size.auto, height: Size.fixed(34.0),
+        padding: ui.insets_lr(16.0, 16.0), border_width: 1.0, radius: 17.0,
+        style: TextStyle { size: 13.0, weight: FontWeight.medium, color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)), border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)), radius: 17.0 },
+            hover: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)), border: ui.rgb(r: 210, g: 218, b: 232, dark: ui.rgb(r: 46, g: 61, b: 87)) },
+            pressed: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)), border: ui.rgb(r: 210, g: 218, b: 232, dark: ui.rgb(r: 46, g: 61, b: 87)) },
+            focus: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)), border: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)) },
+            transition: Transition { ms: 160, easing: "ease_out" }
+        })
+}
+
+// Selected filter chip uses the inverted ink fill from ui2.html.
+pub pure fn filter_chip_selected(label: string, action: Event) -> View {
+    return ui.stack(width: Size.auto, height: Size.fixed(34.0), children: [
+        ui.button(text: "", semantic_label: label, event: action, width: Size.fill, height: Size.fill,
+            border_width: 0.0, radius: 17.0,
+            background: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250))),
+        ui.row(width: Size.auto, height: Size.fill, gap: 6.0, align: Align.center, padding: ui.insets_lr(14.0, 16.0), children: [
+            ui.box(width: Size.fixed(6.0), height: Size.fixed(6.0), radius: 3.0, border_width: 0.0,
+                background: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)),
+                child: ui.text(value: "")),
+            ui.text(value: label, width: Size.auto, height: Size.fixed(20.0), align: Align.center,
+                style: TextStyle { size: 13.0, weight: FontWeight.semibold,
+                    color: ui.rgb(r: 244, g: 246, b: 250, dark: ui.rgb(r: 7, g: 11, b: 20)) })
+        ])
+    ])
+}
+
+// helper that picks the stateful chip branch; the caller still owns selection.
+pub pure fn filter(label: string, selected: bool, action: Event) -> View {
+    return ui.stack(width: Size.auto, children: [
+        ui.if(condition: selected, child: filter_chip_selected(label: label, action: action)),
+        ui.if(condition: selected == false, child: filter_chip(label: label, selected: false, action: action))
+    ])
+}
+
+pub pure fn tag_chip(label: string, remove: Event) -> View {
+    return ui.stack(width: Size.auto, height: Size.fixed(34.0), children: [
+        ui.button(text: "", semantic_label: label, event: remove,
+            width: Size.fill, height: Size.fill, border_width: 1.0, radius: 17.0,
+            styles: Styles {
+                base: Deco { background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+                    border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)), radius: 17.0 },
+                hover: Deco { background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+                    border: ui.rgb(r: 210, g: 218, b: 232, dark: ui.rgb(r: 46, g: 61, b: 87)) },
+                pressed: Deco { background: ui.rgb(r: 235, g: 242, b: 254, dark: ui.rgb(r: 27, g: 43, b: 69)) },
+                focus: Deco { border: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)) },
+                transition: Transition { ms: 150, easing: "ease_out" }
+            }),
+        ui.row(width: Size.auto, height: Size.fill, gap: 7.0, align: Align.center, padding: ui.insets_lr(14.0, 12.0), children: [
+            ui.text(value: label, width: Size.auto, height: Size.fixed(20.0), align: Align.center,
+                style: TextStyle { size: 13.0, weight: FontWeight.medium, color: ui.rgb(r: 91, g: 107, b: 133, dark: ui.rgb(r: 147, g: 163, b: 189)) }),
+            ui.text(value: "×", width: Size.auto, height: Size.fixed(20.0), align: Align.center,
+                style: TextStyle { size: 14.0, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })
+        ])
+    ])
+}
+
+pub pure fn chips(entries: List<View>) -> View {
+    return ui.row(width: Size.fill, gap: 8.0, wrap: true, height: Size.auto, align: Align.start, children: entries)
+}
+
+pub pure fn date_chip(weekday: string, day: string, selected: bool, action: Event) -> View {
+    return ui.stack(width: Size.fixed(54.0), height: Size.fixed(66.0), children: [
+        ui.if(condition: selected, child: ui.button(text: "", semantic_label: weekday, event: action,
+            width: Size.fill, height: Size.fill, border_width: 0.0, radius: 14.0, background: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)))),
+        ui.if(condition: selected == false, child: ui.button(text: "", semantic_label: weekday, event: action,
+            width: Size.fill, height: Size.fill, border_width: 1.0, radius: 14.0, background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(r: 18, g: 26, b: 42)),
+            border: ui.rgb(r: 228, g: 233, b: 242, dark: ui.rgb(r: 30, g: 42, b: 63)), hover_border: ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)))),
+        ui.column(width: Size.fill, height: Size.fill, align: Align.center, justify: Justify.center, gap: 3.0, children: [
+            ui.if(condition: selected, child: ui.text(value: weekday, width: Size.fill, height: Size.fixed(14.0), align: Align.center,
+                style: TextStyle { size: 10.0, color: ui.rgba(r: 255, g: 255, b: 255, a: 190) })),
+            ui.if(condition: selected == false, child: ui.text(value: weekday, width: Size.fill, height: Size.fixed(14.0), align: Align.center,
+                style: TextStyle { size: 10.0, color: ui.rgb(r: 154, g: 167, b: 188, dark: ui.rgb(r: 90, g: 107, b: 135)) })),
+            ui.if(condition: selected, child: ui.text(value: day, width: Size.fill, height: Size.fixed(22.0), align: Align.center,
+                style: TextStyle { size: 16.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) })),
+            ui.if(condition: selected == false, child: ui.text(value: day, width: Size.fill, height: Size.fixed(22.0), align: Align.center,
+                style: TextStyle { size: 16.0, weight: FontWeight.semibold, color: ui.rgb(r: 11, g: 18, b: 32, dark: ui.rgb(r: 236, g: 241, b: 250)) }))
+        ])
+    ])
+}
+
+// The selected ui.rgb(r: 59, g: 130, b: 246, dark: ui.rgb(r: 90, g: 155, b: 255)) fill must sit behind text, so date_chip renders the
+// selected base first while keeping both variants in the same layout slot.
+pub pure fn date_strip(entries: List<View>) -> View {
+    return ui.scroll(width: Size.fill, height: Size.fixed(70.0), axis: "horizontal",
+        child: ui.row(width: Size.auto, height: Size.fill, gap: 8.0, children: entries))
+}

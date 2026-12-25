@@ -1,0 +1,312 @@
+// Owns the workbench state and pure transcript/session changes.
+import attachment
+import chat_markdown
+import chat_frames
+import std.text
+import std.mem
+
+pub struct Message { role: string body: string reasoning: string thought_open: bool wire: string skip_in_context: bool is_tool: bool markdown_blocks: List<chat_markdown.Block> }
+pub struct Session { name: string messages: List<Message> draft: string file_name: string file_label: string file_content: string context_summary: string context_cut: i64 browser_task: string browser_url: string browser_tab: string }
+pub struct ReplyUpdate { busy: i64 response: string status: string action: string reply_ok: bool markdown_blocks: List<chat_markdown.Block> markdown_tail_kind: i64 markdown_tail_body: string }
+pub struct PickerReady { picking: i64 }
+pub struct PickerError { picking: i64 status: string }
+pub struct PickerAttachment { picking: i64 file_name: string file_label: string file_content: string status: string }
+pub struct DraftPatch { draft: string }
+pub struct StreamPatch { response: string markdown_blocks: List<chat_markdown.Block> markdown_tail_kind: i64 markdown_tail_body: string }
+pub struct ReasonPatch { reasoning: string reasoning_active: bool }
+pub struct ThoughtEnd { reasoning_active: bool thought_mode: i64 }
+pub struct ModelProfile { deepseek: bool local_model: bool auto_tools: bool settings_job: i64 edit_local: bool edit_model: string edit_key: string reveal_key: bool edit_host: string edit_port: string edit_system: string settings_note: string active_model: string }
+pub struct SettingsResult { settings_job: i64 settings_note: string }
+pub struct MCPPreference { mcp_available: bool mcp_on: bool mcp_pending: bool mcp_note: string }
+pub struct ContextPatch { context_summary: string context_cut: i64 history_compacted: bool force_compact: bool }
+pub struct StatusPatch { status: string }
+pub struct ActiveToolPatch { active_tool: string }
+pub struct ToolTracePatch { active_tool: string tool_trace: List<Message> }
+pub struct BrowserProfile { browser_enabled: bool browser_mode: bool browser_agent: string browser_note: string browser_result: string browser_url: string browser_task: string browser_tab: string }
+pub struct BrowserResultPatch { browser_task: string browser_url: string browser_tab: string browser_note: string browser_result: string }
+pub struct CoachPatch { coach_job: i64 coach_note: string coach_output: string }
+
+
+pub struct State {
+    sessions: List<Session>
+    current: i64
+    session_name: string
+    messages: List<Message>
+    draft: string
+    retry_draft: string
+    pending_reply: bool
+    reply_slots: List<i64>
+    file_name: string
+    file_label: string
+    file_content: string
+    picking: i64
+    status: string
+    busy: i64
+    serial: i64
+    response: string
+    markdown_blocks: List<chat_markdown.Block>
+    markdown_tail_kind: i64 markdown_tail_body: string
+    reasoning: string
+    reasoning_active: bool
+    thought_mode: i64
+    deepseek: bool
+    deepseek_level: i64
+    local_model: bool
+    auto_tools: bool
+    thinking: i64
+    thinking_menu: bool
+    request_history: string
+    context_summary: string
+    context_cut: i64
+    force_compact: bool
+    reply_ok: bool
+    action: string
+    scroll_y: i64
+    settings_job: i64 edit_local: bool edit_model: string edit_key: string reveal_key: bool edit_host: string edit_port: string edit_system: string settings_note: string active_model: string
+    mcp_available: bool mcp_on: bool mcp_pending: bool mcp_note: string
+    history_compacted: bool
+    active_tool: string
+    tool_trace: List<Message>
+    open_tool: i64
+    left_visible: bool
+    right_visible: bool
+    inspector_tab: i64
+    compact: bool
+    wide_left: bool
+    wide_right: bool
+    browser_enabled: bool
+    browser_mode: bool
+    browser_task: string
+    browser_url: string
+    browser_tab: string
+    browser_agent: string
+    browser_note: string
+    browser_result: string
+    browser_message: string
+    response_label: string
+    coach_task: string
+    coach_source: string
+    coach_expected: string
+    coach_use_mcp: bool
+    coach_job: i64
+    coach_note: string
+    coach_output: string
+}
+
+pure fn blank(s: string) -> bool {
+    var at = 0
+    loop {
+        if at >= text.len(s) { return true }
+        let c = text.byte(s, at)
+        if c != 32 && c != 9 && c != 10 && c != 13 { return false }
+        at = at + 1
+    }
+    return true
+}
+
+// The live reply is a single UI owner, not an extra provisional list row.
+// Before the next send/switch, materialize it once into the transcript.
+pure fn settled_history(state: State) -> List<Message> {
+    let out = list<Message>()
+    let previous_failed = state.pending_reply && state.reply_ok == false
+    let last = list.len(state.messages) - 1
+    var index = 0
+    for row in state.messages {
+        var saved = row
+        if previous_failed && index == last { saved = Message { ..row, skip_in_context: true } }
+        if list.push(out, saved) == false { return list<Message>() }
+        index = index + 1
+    }
+    var tool_index = 0
+    for tool in state.tool_trace {
+        let saved = Message { ..tool, thought_open: state.open_tool == tool_index }
+        if list.push(out, saved) == false { return list<Message>() }
+        tool_index = tool_index + 1
+    }
+    if state.pending_reply {
+        var role = state.response_label
+        if role == "" { role = "TZ" }
+        if previous_failed { role = "系统" }
+        let previous = Message { role: role, body: state.response, reasoning: state.reasoning,
+            thought_open: state.thought_mode == 2, wire: "", skip_in_context: previous_failed, is_tool: false, markdown_blocks: state.markdown_blocks }
+        if list.push(out, previous) == false { return list<Message>() }
+    }
+    return out
+}
+
+pure fn history_size(state: State) -> i64 {
+    let count = list.len(state.messages) + list.len(state.tool_trace)
+    if state.pending_reply { return count + 1 }
+    return count
+}
+
+pub pure fn submit_draft(state: State) -> State {
+    if state.busy != 0 || state.picking != 0 || (blank(state.draft) && state.file_name == "") { return state }
+    let next = settled_history(state)
+    if list.len(next) != history_size(state) { return State { ..state, status: "发送失败：内存不足" } }
+    if state.browser_mode {
+        if state.file_name != "" { return State { ..state, status: "浏览器对话不发送附件，请先移除附件" } }
+        if blank(state.draft) { return state }
+        if list.push(next, Message { role: "YOU", body: state.draft, reasoning: "", thought_open: false, wire: state.draft, skip_in_context: false, is_tool: false, markdown_blocks: chat_markdown.empty() }) == false { return State { ..state, status: "发送失败：内存不足" } }
+        let slots = list<i64>()
+        if list.push(slots, 0) == false { return state }
+        return State { ..state, markdown_blocks: chat_markdown.empty(), markdown_tail_kind: 0, markdown_tail_body: "", messages: next, draft: "", retry_draft: state.draft,
+            status: "浏览器请求中…", reply_slots: slots, active_tool: "", tool_trace: list<Message>(), open_tool: -1,
+            busy: 1, serial: state.serial + 1, action: "停止", response: "等待浏览器智能体回复…",
+            reasoning: "", reasoning_active: false, thought_mode: 0, pending_reply: true, thinking_menu: false, request_history: "",
+            reply_ok: false, scroll_y: 2147483647, browser_message: state.draft, response_label: "WEB",
+            browser_note: "正在等待浏览器回复（不会自动重试）…" }
+    }
+    let frames = list<string>()
+    for row in next {
+        if row.role == "YOU" && row.skip_in_context == false {
+            var wire = row.wire
+            if wire == "" { wire = row.body }
+            if list.push(frames, chat_frames.pack(role: "U", body: wire)) == false { return State { ..state, status: "发送失败：内存不足" } }
+        }
+        if row.role == "TZ" && row.skip_in_context == false {
+            if list.push(frames, chat_frames.pack(role: "A", body: row.body)) == false { return State { ..state, status: "发送失败：内存不足" } }
+        }
+    }
+    var display = state.draft
+    var payload = ""
+    if state.file_name != "" {
+        var instruction = state.draft
+        if blank(instruction) {
+            display = "附件：${state.file_name}"
+            instruction = "请阅读这个附件。"
+        } else {
+            display = "${display}\n附件：${state.file_name}"
+        }
+        if attachment.image_path(name: state.file_name) {
+            if blank(state.draft) { instruction = "请描述这张图片。" }
+            payload = "${instruction}\n[图片附件：${state.file_name}]"
+        } else {
+            payload = "${instruction}\n\n[文本附件：${state.file_name}，${text.len(state.file_content)} 字节]\n${state.file_content}\n[附件结束]"
+        }
+    }
+    if list.push(next, Message { role: "YOU", body: display, reasoning: "", thought_open: false, wire: payload, skip_in_context: false, is_tool: false, markdown_blocks: chat_markdown.empty() }) == false { return State { ..state, status: "发送失败：内存不足" } }
+    var wire = payload
+    if wire == "" { wire = state.draft }
+    if list.push(frames, chat_frames.pack(role: "U", body: wire)) == false { return State { ..state, status: "发送失败：内存不足" } }
+    let reply_slots = list<i64>()
+    if list.push(reply_slots, 0) == false { return state }
+    return State { ..state, markdown_blocks: chat_markdown.empty(), markdown_tail_kind: 0, markdown_tail_body: "", messages: next, draft: "", retry_draft: state.draft, status: "WORKING", reply_slots: reply_slots,
+        active_tool: "", tool_trace: list<Message>(), open_tool: -1,
+        busy: 1, serial: state.serial + 1, action: "停止", response: "等待模型回复…",
+        reasoning: "", reasoning_active: false, thought_mode: 0, pending_reply: true, thinking_menu: false, request_history: text.join(frames, ""), reply_ok: false, scroll_y: 2147483647,
+        browser_message: "", response_label: "TZ" }
+}
+
+pub pure fn switch_session(state: State, selector: i64) -> State {
+    let create_new = selector >= 100
+    let branch = selector == 101
+    if state.busy != 0 || state.picking != 0 { return state }
+    if create_new == false && (selector == state.current || selector < 0 || selector >= list.len(state.sessions)) { return state }
+    if create_new && list.len(state.sessions) >= 12 { return State { ..state, status: "当前窗口最多打开 12 个会话" } }
+
+    var history = state.messages
+    if state.pending_reply {
+        history = settled_history(state)
+        if list.len(history) != history_size(state) { return State { ..state, status: "保存消息失败" } }
+    }
+    let sessions = list<Session>()
+    var id = 0
+    for entry in state.sessions {
+        var saved = entry
+        if id == state.current {
+            saved = Session { ..saved, messages: history, draft: state.draft, file_name: state.file_name, file_label: state.file_label, file_content: state.file_content,
+                context_summary: state.context_summary, context_cut: state.context_cut,
+                browser_task: state.browser_task, browser_url: state.browser_url, browser_tab: state.browser_tab }
+        }
+        if list.push(sessions, saved) == false { return State { ..state, status: "保存会话失败" } }
+        id = id + 1
+    }
+
+    var active = selector
+    if create_new {
+        active = list.len(sessions)
+        var entry = Session { name: "新会话 ${active + 1}", messages: list<Message>(), draft: "", file_name: "", file_label: "", file_content: "", context_summary: "", context_cut: 0, browser_task: "", browser_url: "", browser_tab: "" }
+        if branch { entry = Session { name: "分支 ${active + 1}", messages: history, draft: "", file_name: "", file_label: "", file_content: "", context_summary: state.context_summary, context_cut: state.context_cut, browser_task: "", browser_url: "", browser_tab: "" } }
+        if list.push(sessions, entry) == false { return State { ..state, status: "新建会话失败" } }
+    }
+    let next = list.get_or_zero(sessions, active)
+    var scroll_y = 0
+    if list.len(next.messages) > 0 { scroll_y = 2147483647 }
+    return State { ..state, sessions: sessions, current: active, session_name: next.name,
+        markdown_blocks: chat_markdown.empty(), markdown_tail_kind: 0, markdown_tail_body: "", messages: next.messages, draft: next.draft, active_tool: "", tool_trace: list<Message>(), open_tool: -1, status: "READY", response: "", reasoning: "", reasoning_active: false, thought_mode: 0, pending_reply: false, reply_slots: list<i64>(), scroll_y: scroll_y,
+        file_name: next.file_name, file_label: next.file_label, file_content: next.file_content, retry_draft: "",
+        context_summary: next.context_summary, context_cut: next.context_cut, force_compact: false, history_compacted: next.context_cut > 0,
+        response_label: "TZ", browser_message: "", browser_task: next.browser_task, browser_url: next.browser_url, browser_tab: next.browser_tab }
+}
+
+pub pure fn toggle_thought(state: State, index: i64) -> State {
+    if index < 0 || index >= list.len(state.messages) { return state }
+    let row = list.get_or_zero(state.messages, index)
+    if row.reasoning == "" && row.role != "TOOL" { return state }
+    let next = list<Message>()
+    var at = 0
+    for item in state.messages {
+        var out = item
+        if at == index { out = Message { ..item, thought_open: item.thought_open == false } }
+        if list.push(next, out) == false { return state }
+        at = at + 1
+    }
+    return State { ..state, messages: next }
+}
+
+pub fn empty_messages() -> List<Message> { return list<Message>() }
+
+pub fn initial_sessions(empty: List<Message>) -> List<Session> {
+    let sessions = list<Session>()
+    list.push(sessions, Session { name: "新会话 1", messages: empty, draft: "", file_name: "", file_label: "", file_content: "", context_summary: "", context_cut: 0, browser_task: "", browser_url: "", browser_tab: "" })
+    return sessions
+}
+
+pub pure fn snapshot_size() -> i64 { return sizeof(State) }
+pub pure fn offset_busy() -> i64 { return offsetof(State, busy) }
+pub pure fn offset_context_cut() -> i64 { return offsetof(State, context_cut) }
+pub pure fn offset_context_summary() -> i64 { return offsetof(State, context_summary) }
+pub pure fn offset_draft() -> i64 { return offsetof(State, draft) }
+pub pure fn offset_file_content() -> i64 { return offsetof(State, file_content) }
+pub pure fn offset_file_name() -> i64 { return offsetof(State, file_name) }
+pub pure fn offset_force_compact() -> i64 { return offsetof(State, force_compact) }
+pub pure fn offset_picking() -> i64 { return offsetof(State, picking) }
+pub pure fn offset_request_history() -> i64 { return offsetof(State, request_history) }
+pub pure fn offset_retry_draft() -> i64 { return offsetof(State, retry_draft) }
+pub pure fn offset_serial() -> i64 { return offsetof(State, serial) }
+pub pure fn offset_thinking() -> i64 { return offsetof(State, thinking) }
+pub pure fn offset_mcp_on() -> i64 { return offsetof(State, mcp_on) }
+pub pure fn offset_mcp_pending() -> i64 { return offsetof(State, mcp_pending) }
+pub pure fn offset_settings_job() -> i64 { return offsetof(State, settings_job) }
+pub pure fn offset_edit_local() -> i64 { return offsetof(State, edit_local) }
+pub pure fn offset_edit_model() -> i64 { return offsetof(State, edit_model) }
+pub pure fn offset_edit_host() -> i64 { return offsetof(State, edit_host) }
+pub pure fn offset_edit_port() -> i64 { return offsetof(State, edit_port) }
+pub pure fn offset_edit_system() -> i64 { return offsetof(State, edit_system) }
+
+pub pure fn offset_edit_key() -> i64 { return offsetof(State, edit_key) }
+
+pub pure fn offset_deepseek_level() -> i64 { return offsetof(State, deepseek_level) }
+
+pub pure fn offset_browser_enabled() -> i64 { return offsetof(State, browser_enabled) }
+pub pure fn offset_browser_mode() -> i64 { return offsetof(State, browser_mode) }
+pub pure fn offset_browser_task() -> i64 { return offsetof(State, browser_task) }
+pub pure fn offset_browser_url() -> i64 { return offsetof(State, browser_url) }
+pub pure fn offset_browser_tab() -> i64 { return offsetof(State, browser_tab) }
+pub pure fn offset_browser_agent() -> i64 { return offsetof(State, browser_agent) }
+pub pure fn offset_browser_note() -> i64 { return offsetof(State, browser_note) }
+pub pure fn offset_browser_result() -> i64 { return offsetof(State, browser_result) }
+pub pure fn offset_browser_message() -> i64 { return offsetof(State, browser_message) }
+pub pure fn offset_coach_task() -> i64 { return offsetof(State, coach_task) }
+pub pure fn offset_coach_source() -> i64 { return offsetof(State, coach_source) }
+pub pure fn offset_coach_expected() -> i64 { return offsetof(State, coach_expected) }
+pub pure fn offset_coach_use_mcp() -> i64 { return offsetof(State, coach_use_mcp) }
+pub pure fn offset_coach_job() -> i64 { return offsetof(State, coach_job) }
+pub pure fn offset_coach_note() -> i64 { return offsetof(State, coach_note) }
+pub pure fn offset_coach_output() -> i64 { return offsetof(State, coach_output) }
+
+// Borrowed strings are valid only while this UI snapshot is current.
+pub fn borrow(snapshot: i64, offset: i64) -> string {
+    return text.from_address(addr: mem.read_i64_fast(snapshot + offset, 8), len: mem.read_i64_fast(snapshot + offset + 8, 8))
+}

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="378"  id="view" viewBox="0 0 360 126" aria-label="湖畔群山插画" role="img">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#91bcf1"/><stop offset=".83" stop-color="#ffe5bb"/></linearGradient>
+<linearGradient id="lake" x2="0" y2="1"><stop stop-color="#bfdbe6"/><stop offset="1" stop-color="#659bc7"/></linearGradient>
+<path id="pine" d="M0 0l-3 9h1l-3 7h2l-4 8H7l-4-8h2l-3-7h1Z"/>
+</defs>
+<path fill="url(#sky)" d="M0 0h360v126H0z"/>
+<circle cx="239" cy="48" r="21" fill="#fffbdb"/>
+<path fill="#859fc4" d="M0 51L49 35 89 57 114 43 131 49 154 39 173 51 188 49 228 68 268 58 329 39 360 53V95H0Z"/>
+<path fill="#567eac" d="M0 34Q51 43 85 64L116 60 171 76 210 70 228 73 308 44 329 47 360 35V93H0Z"/>
+<path fill="#315a85" d="M0 58L39 56 84 74 112 72 166 85 249 82 294 70 324 56 360 49V98H0Z"/>
+<path fill="url(#lake)" d="M0 85h360v41H0z"/>
+<path stroke="#fff3d8" stroke-linecap="round" d="M211 87h46m-34 4h28m-21 4h11m-19 5h32m-26 5h18m-46 9h35m-125-17h32m31-6h17"/>
+<g fill="#153e5a"><path d="M0 68Q43 85 77 87L140 109 73 113 28 126H0ZM360 70L265 95 360 100Z"/>
+<use href="#pine" x="20" y="55"/><use href="#pine" x="32" y="62"/><use href="#pine" x="68" y="71"/><use href="#pine" x="85" y="76"/><use href="#pine" x="331" y="60"/><use href="#pine" x="345" y="54"/></g>
+<path stroke="#21486d" fill="none" d="M156 22q4 0 6 3q3-4 7-4m6 10q3 0 5 2q2-3 5-3"/>
+</svg>

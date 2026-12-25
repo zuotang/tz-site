@@ -1,0 +1,20 @@
+{
+  "id": "org.tz.workbench",
+  "purpose": "在当前工作区与本地或远程模型对话，管理会话历史与上下文。",
+  "tools": [
+    {"name":"model.configure","priority":"secondary","function":"configure_model","liveFunction":"workbench_mcp.configure","description":"填写已授权的 Pi 工作台窗口的本机模型草稿，切换本机模式并清空表单中的密钥。不保存、不联网。返回 true 表示窗口已确认更新。false 表示未确认，请检查窗口授权和参数。","parameters":{"window":"工作台中点击允许 MCP 填写后显示的窗口编号","host":"只接受 127.0.0.1","port":"本机模型端口，1 到 65535","model":"模型 ID，不含空格，最多 128 字节"}},
+    {"name":"chat.submit_draft","priority":"primary","event":"send","windowOnly":true,"description":"将当前会话的非空草稿和已选附件提交给当前模型。仅在空闲时使用，提交不代表已收到回复。"},
+    {"name":"chat.set_draft","priority":"primary","event":"changed","argument":"message","parameters":{"message":"替换后的完整草稿正文"},"description":"替换当前会话的草稿，保留附件，不发送给模型。"},
+    {"name":"session.create","priority":"secondary","event":"session","selector":100,"description":"空闲时创建并切换到空白会话，保留原有会话。窗口最多容纳 12 个会话。"},
+    {"name":"session.branch","priority":"secondary","event":"session","selector":101,"description":"空闲时基于当前消息历史创建独立分支并切换过去，不复制草稿和附件。"},
+    {"name":"context.compact_next","priority":"advanced","event":"compact_preview","description":"在下次发送前压缩较早的对话上下文，保留原始消息。"}
+  ],
+  "cases": [
+    {"task":"帮我把本机 Qwen4 的端口 18775 填入已打开且允许填写的工作台，先不保存。","tool":"model.configure","outcome":"指定窗口显示本机 Qwen4 和端口 18775，原配置保持不变。"},
+    {"task":"想沿着现在的讨论试另一种方案，又要保留之前的对话作为起点。","tool":"session.branch","outcome":"新会话保留之前的消息，原会话仍可切回。"},
+    {"task":"当前输入框里的内容我已经确认好了，请交给模型处理。","tool":"chat.submit_draft","outcome":"空闲状态下提交有效草稿后进入等待回复状态。"},
+    {"task":"下次提问时想减少历史占用，但不要删除原消息。","tool":"context.compact_next","outcome":"下次发送压缩标记开启，历史消息仍然存在。"},
+    {"task":"把我准备说的话改成「请概括这段代码」，先别发出去。","tool":"chat.set_draft","outcome":"草稿被替换，没有发起模型请求。"},
+    {"task":"开一个没有任何历史记录的新话题。","tool":"session.create","outcome":"在会话数未满且空闲时进入新的空白会话。"}
+  ]
+}

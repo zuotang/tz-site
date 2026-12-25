@@ -1,0 +1,1824 @@
+import std.image
+import std.resource
+import std.ui
+import std.controls
+import std.ui_router
+import std.ui_feedback
+import std.ui_range
+import std.ui_select
+import std.ui_content
+import std.ui_inline
+import std.ui_text
+import std.ui_tree
+import std.ui_tabs
+import std.ui_chrome
+import std.ui_orbit
+import std.ui_orbit_overview
+import std.ui_orbit_forms
+import std.ui_orbit_data
+import std.ui_orbit_chat
+import std.ui_orbit_feedback
+import std.ui_orbit_showcase
+import std.ui_layout
+import std.ui_overlay
+import std.sys
+import std.process
+import std.text
+import std.mem
+import std.time
+import std.fs
+
+const ROUTE_TRANSFERS = 0
+const ROUTE_TASKS = 1
+const ROUTE_APPEARANCE = 2
+const ROUTE_COMPLETED = 3
+const ROUTE_PREFERENCES = 4
+const ROUTE_CATALOG = 5
+
+struct State {
+
+    orb_period: bool, orb_trend: bool, orb_tips: bool, orb_project: bool, orb_saving: i64, orb_demo_loading: bool, orb_phase: i64,
+    orb_group: i64, orb_limit: i64, orb_loading: i64, orb_items: List<i64>,
+    orb_overlay: i64, orb_window: i64, orb_window_text: string, orb_hex: string, orb_nav: i64, orb_side: i64, orb_top: i64, orb_query: string,
+    orb_pw_shown: bool, orb_search: string, orb_desc: string, orb_desc_count: i64, orb_qty: i64, orb_qty_draft: string, orb_option: i64, orb_segment: i64, orb_check: bool,
+    orb_drop: bool, orb_mode: i64, orb_level: i64, orb_alpha: i64, orb_level_x: i64, orb_calendar: bool, orb_mail: string, orb_city: string, orb_city_open: bool,
+    orbit_chat_cleared: bool, orb_form_error: string, orb_form_ok: bool, orb_fold: bool, orb_point: i64, orb_point_x: i64, orb_point_y: i64, orb_refresh: i64,
+
+    cat_media: i64, cat_section: i64, cat_platforms: i64, cat_low: i64, cat_high: i64, cat_low_x: i64, cat_high_x: i64,
+    cat_title: string, cat_password: string, cat_error: string, cat_valid: bool,
+    cat_photo: i64, cat_preview: bool, cat_rating: i64, cat_expand: bool, cat_tree_rows: List<ui_tree.Entry>, cat_tree_visible: List<ui_tree.Entry>, cat_asset: i64,
+    cat_year: i64, cat_month: i64, cat_start: i64, cat_end: i64, cat_awaiting: bool,
+    cat_time: i64, cat_page: i64, cat_reverse: bool, cat_busy: bool, cat_chip: bool, cat_note: string, cat_messages: List<string>,
+    ball_word: i64, ball_r: i64, ball_g: i64, ball_b: i64, ball_size: i64, ball_alpha: i64, ball_rx: i64, ball_gx: i64, ball_bx: i64, ball_sx: i64, ball_ax: i64,
+    glass_zoom: i64, glass_zx: i64, glass_blur: i64, glass_bx_blur: i64, glass_ink: i64,
+    glass_r: i64, glass_g: i64, glass_b: i64, glass_alpha: i64, glass_word: i64, glass_code: i64, glass_rx: i64, glass_gx: i64, glass_bx: i64, glass_ax: i64,
+    mode_x: i64, space_x: i64, round_x: i64, knob_x: i64, tab_x: i64,
+    medium: bool, dark: i64, accent: i64, spacing: i64, rounding: i64, motion: bool,
+    entering: bool, draft: string,
+    rows: List<Transfer>, clock: i64, deadline: i64, serial: i64, pending: List<Transfer>, dragging: bool,
+    picking: i64, speed: i64, speed_x: i64, automatic: i64, automatic_x: i64,
+    ttl: i64, route_current: i64, route_entries: List<i64>, route_cursor: i64, popup: i64, filter: i64, count: i64, count_draft: string, compact: bool,
+    detail: bool, checked: i64, tasks: List<string>, query: string, note: string, status: string,
+    burst: i64
+}
+struct Picked { pending: List<Transfer> }
+struct Notice { picking: i64, status: string, ttl: i64 }
+struct Tick { clock: i64 }
+struct Expiry { ttl: i64 }
+struct OrbitPulse { orb_phase: i64 }
+struct MediaNotice { cat_media: i64, status: string, ttl: i64 }
+enum Event {
+
+    orbit_period, orbit_project, orbit_trend, orbit_tips, orbit_dark, orbit_notice(i64), orbit_save, orbit_tick,
+    orbit_group(i64), orbit_more, orbit_overlay(i64), orbit_clear, orbit_window(i64), orbit_window_text(string), orbit_hex(string),
+    orbit_color(i64), orbit_apply_color, orbit_nav(i64), orbit_side(i64), orbit_top(i64), orbit_query(string),
+    orbit_pw, orbit_search(string), orbit_desc(string), orbit_qty(string), orbit_qty_down, orbit_qty_up, orbit_option(i64), orbit_segment(i64), orbit_check,
+    orbit_drop, orbit_mode(i64), orbit_level(i64), orbit_calendar, orbit_mail(string), orbit_city(string), orbit_city_pick(i64),
+    orbit_validate, orbit_fold, orbit_point(i64), orbit_refresh,
+
+    catalog_open_media(i64), catalog_section(i64), catalog_title(string), catalog_password(string), catalog_validate, catalog_platform(i64),
+    catalog_low(i64), catalog_high(i64), catalog_photo(i64), catalog_preview, catalog_rate(i64), catalog_expand,
+    catalog_asset(i64),
+    go_catalog, catalog_month(i64), pick_date(i64), catalog_time(i64), catalog_turn(i64), catalog_sort, catalog_busy(i64),
+    catalog_remove_chip, catalog_restore_chip, catalog_note(string), catalog_send,
+    ball_size_step(i64), ball_alpha_step(i64), ball_red(i64), ball_green(i64), ball_blue(i64),
+    glass_preset(i64), glass_red(i64), glass_green(i64), glass_blue(i64), glass_mix(i64), glass_blur_step(i64), glass_zoom_step(i64), glass_text(i64),
+    narrow, tablet, wide, mode(i64), tint(i64), space(i64), roundness(i64), motion, reset, entry, draft(string), save, go_transfers, go_tasks, go_appearance, go_completed, go_preferences, route_back, route_forward, popup(i64), close, pick, file_drag(i64), enqueue, toggle(i64), remove(i64), batch, retry, confirm,
+    clear_query, query(string), note(string), filter(i64), automatic(i64), speed(i64), less, more, edit_count(string), commit_count, cancel_count,
+    clear_done, details, finish(i64), add, noop
+}
+
+pure fn apply_route(state: State, target: i64, direction: i64) -> State {
+    let history = ui_router.RouteHistory { current: state.route_current, entries: state.route_entries, cursor: state.route_cursor }
+    var next = history
+    if direction == 0 { next = ui_router.push(history, target) }
+    if direction < 0 { next = ui_router.back(history) }
+    if direction > 0 { next = ui_router.forward(history) }
+    if next.current == state.route_current {
+        return State { ..state, route_entries: next.entries, route_cursor: next.cursor }
+    }
+    return State { ..state, route_current: next.current, route_entries: next.entries, route_cursor: next.cursor,
+        entering: false, popup: 0, tab_x: ui_tabs.pair_offset(next.current == ROUTE_PREFERENCES) }
+}
+pure fn update(state: State, event: Event) -> State {
+    match event {
+        orbit_period => { return State { ..state, orb_period: state.orb_period == false } }
+        orbit_project => { return State { ..state, orb_project: state.orb_project == false } }
+        orbit_trend => { return State { ..state, orb_trend: state.orb_trend == false } }
+        orbit_tips => { return State { ..state, orb_tips: state.orb_tips == false, ttl: 0 } }
+        orbit_dark => {
+            if state.dark != 0 { return State { ..state, dark: 0, mode_x: 0 } }
+            return State { ..state, dark: 1, mode_x: 56 }
+        }
+        orbit_notice(value) => {
+            if state.orb_tips == false { return state }
+            return State { ..state, status: orbit_notice_text(value), ttl: 12 }
+        }
+        orbit_save => {
+            if state.orb_saving != 0 { return state }
+            return State { ..state, orb_saving: 8, orb_demo_loading: true, orb_phase: 0 }
+        }
+        orbit_tick => {
+            var saving = state.orb_saving
+            var pending = state.orb_loading
+            var count = state.orb_limit
+            var items = state.orb_items
+            var status = state.status
+            var ttl = state.ttl
+            var load_active = state.orb_demo_loading
+            var refresh = state.orb_refresh
+            if saving > 0 {
+                saving = saving - 1
+                if saving == 0 {
+                    load_active = false
+                    if state.orb_tips { status = "✓  保存成功" ttl = 12 }
+                }
+            }
+            if pending > 0 {
+                pending = pending - 1
+                if pending == 0 {
+                    count = count + 3
+                    items = orbit_items(group: state.orb_group, limit: count)
+                }
+            }
+            if refresh > 0 { refresh = refresh - 1 }
+            return State { ..state, orb_phase: (state.orb_phase + 1) % 7, orb_saving: saving, orb_loading: pending, orb_limit: count,
+                orb_items: items, orb_demo_loading: load_active, orb_refresh: refresh, status: status, ttl: ttl }
+        }
+        orbit_group(value) => { return State { ..state, orb_group: value, orb_limit: 3, orb_loading: 0, orb_items: orbit_items(group: value, limit: 3) } }
+        orbit_more => {
+            if state.orb_loading != 0 || state.orb_limit >= orbit_total(state.orb_group) { return state }
+            return State { ..state, orb_loading: 5 }
+        }
+        orbit_overlay(value) => { return State { ..state, orb_overlay: value } }
+        orbit_clear => { return State { ..state, orb_overlay: 0, cat_messages: list<string>(), orbit_chat_cleared: true } }
+        orbit_window(value) => { return State { ..state, orb_window: value } }
+        orbit_window_text(value) => { return State { ..state, orb_window_text: value } }
+        orbit_hex(value) => { return State { ..state, orb_hex: value } }
+        orbit_color(value) => { return State { ..state, accent: value, orb_hex: orbit_hex_label(value) } }
+        orbit_apply_color => {
+            let color = ui_orbit_showcase.hex_color(state.orb_hex)
+            if color < 0 { return State { ..state, status: "请输入 #RRGGBB 颜色", ttl: 14 } }
+            return State { ..state, accent: color, orb_hex: orbit_hex_label(color) }
+        }
+        orbit_nav(value) => { return State { ..state, orb_nav: value } }
+        orbit_side(value) => { return State { ..state, orb_side: value } }
+        orbit_top(value) => { return State { ..state, orb_top: value } }
+        orbit_query(value) => { return State { ..state, orb_query: value, cat_section: orbit_search_group(value, state.cat_section) } }
+        orbit_pw => { return State { ..state, orb_pw_shown: state.orb_pw_shown == false } }
+        orbit_search(value) => { return State { ..state, orb_search: value } }
+        orbit_desc(value) => { return State { ..state, orb_desc: value, orb_desc_count: ui_orbit_forms.utf16_units(value) } }
+        orbit_qty(value) => {
+            match controls.number_parse(draft: value, decimals: 0) {
+                ok(n) => { if n < 1 || n > 99 { return State { ..state, orb_qty_draft: value } } return State { ..state, orb_qty: n, orb_qty_draft: value } }
+                err(_) => { return State { ..state, orb_qty_draft: value } }
+            }
+        }
+        orbit_qty_down => {
+            let next = controls.number_step(value: state.orb_qty, low: 1, high: 99, increment: 1, direction: -1)
+            return State { ..state, orb_qty: next, orb_qty_draft: text.from_i64(next) }
+        }
+        orbit_qty_up => {
+            let next = controls.number_step(value: state.orb_qty, low: 1, high: 99, increment: 1, direction: 1)
+            return State { ..state, orb_qty: next, orb_qty_draft: text.from_i64(next) }
+        }
+        orbit_option(value) => { return State { ..state, orb_option: value } }
+        orbit_segment(value) => { return State { ..state, orb_segment: value } }
+        orbit_check => { return State { ..state, orb_check: state.orb_check == false } }
+        orbit_drop => { return State { ..state, orb_drop: state.orb_drop == false } }
+        orbit_mode(value) => { return State { ..state, orb_mode: value, orb_drop: false } }
+        orbit_level(value) => { return State { ..state, orb_level: value, orb_alpha: value * 255 / 100, orb_level_x: ui_range.offset(value: value, steps: 100) } }
+        orbit_calendar => { return State { ..state, orb_calendar: state.orb_calendar == false } }
+        orbit_mail(value) => { return State { ..state, orb_mail: value, orb_form_ok: false, orb_form_error: "" } }
+        orbit_city(value) => { return State { ..state, orb_city: value, orb_city_open: value != "", orb_form_ok: false, orb_form_error: "" } }
+        orbit_city_pick(value) => { return State { ..state, orb_city: orbit_city_label(value), orb_city_open: false, orb_form_error: "" } }
+        orbit_validate => {
+            let err = orbit_validate_values(state.orb_mail, state.orb_city)
+            return State { ..state, orb_form_error: err, orb_form_ok: err == "", orb_city_open: false }
+        }
+        orbit_fold => { return State { ..state, orb_fold: state.orb_fold == false } }
+        orbit_point(value) => { return State { ..state, orb_point: value, orb_point_x: ui_overlay.context_x(value), orb_point_y: ui_overlay.context_y(value), orb_overlay: 5 } }
+        orbit_refresh => { return State { ..state, orb_refresh: 5 } }
+
+
+        catalog_open_media(value) => { return State { ..state, cat_media: value } }
+        catalog_section(value) => { return State { ..state, cat_section: value, orb_query: "" } }
+        catalog_title(value) => { return State { ..state, cat_title: value, cat_error: "", cat_valid: false } }
+        catalog_password(value) => { return State { ..state, cat_password: value } }
+        catalog_validate => {
+            let reason = ui_feedback.required_error(state.cat_title, "请输入项目名称")
+            return State { ..state, cat_error: reason, cat_valid: reason == "" }
+        }
+        catalog_platform(value) => { return State { ..state, cat_platforms: ui_select.toggle(state.cat_platforms, value) } }
+        catalog_low(value) => {
+            let low = ui_range.move_low(value: value, high: state.cat_high, steps: 100)
+            return State { ..state, cat_low: low, cat_low_x: ui_range.offset(value: low, steps: 100) }
+        }
+        catalog_high(value) => {
+            let high = ui_range.move_high(value: value, low: state.cat_low, steps: 100)
+            return State { ..state, cat_high: high, cat_high_x: ui_range.offset(value: high, steps: 100) }
+        }
+        catalog_photo(value) => { return State { ..state, cat_photo: ui_content.cycle_index(index: state.cat_photo, count: 3, forward: value != 0) } }
+        catalog_preview => { return State { ..state, cat_preview: state.cat_preview == false } }
+        catalog_rate(value) => { return State { ..state, cat_rating: ui_content.rating_value(value) } }
+        catalog_expand => { return State { ..state, cat_expand: state.cat_expand == false } }
+        catalog_asset(value) => {
+            if ui_tree.is_branch(state.cat_tree_rows, value) == false { return State { ..state, cat_asset: value } }
+            match ui_tree.toggle(state.cat_tree_rows, value) {
+                ok(rows) => {
+                    match ui_tree.visible(rows) {
+                        ok(visible) => { return State { ..state, cat_tree_rows: rows, cat_tree_visible: visible, cat_asset: value } }
+                        err(_) => { return state }
+                    }
+                }
+                err(_) => { return state }
+            }
+        }
+        go_catalog => { let result = apply_route(state: state, target: ROUTE_CATALOG, direction: 0) return result }
+        catalog_month(which) => {
+            let absolute = (state.cat_year - 1) * 12 + state.cat_month - 1 + which * 2 - 1
+            if absolute < 0 || absolute >= 119988 { return state }
+            return State { ..state, cat_year: absolute / 12 + 1, cat_month: absolute % 12 + 1 }
+        }
+        pick_date(slot) => {
+            let day = controls.calendar_slot(year: state.cat_year, month: state.cat_month, slot: slot)
+            if day == 0 { return state }
+            let key = state.cat_year * 10000 + state.cat_month * 100 + day
+            if state.cat_awaiting == false { return State { ..state, cat_start: key, cat_end: key, cat_awaiting: true } }
+            if key < state.cat_start { return State { ..state, cat_start: key, cat_end: state.cat_start, cat_awaiting: false } }
+            return State { ..state, cat_end: key, cat_awaiting: false }
+        }
+        catalog_time(delta) => { return State { ..state, cat_time: controls.clock_minutes(state.cat_time, delta * 30 - 15) } }
+        catalog_turn(page) => { if page < 0 || page > 3 { return state } return State { ..state, cat_page: page } }
+        catalog_sort => { return State { ..state, cat_page: 0, cat_reverse: state.cat_reverse == false } }
+        catalog_busy(mode) => { return State { ..state, cat_busy: mode != 0 } }
+        catalog_remove_chip => { return State { ..state, cat_chip: false } }
+        catalog_restore_chip => { return State { ..state, cat_chip: true } }
+        catalog_note(value) => { return State { ..state, cat_note: value } }
+        catalog_send => {
+            if controls.chat_can_send(state.cat_note) == false { return state }
+            let messages = list<string>()
+            let n = list.len(state.cat_messages)
+            var i = 0
+            if n >= 50 { i = 1 }
+            while i < n {
+                if list.push(messages, list.get_or_zero(state.cat_messages, i)) == false { return state }
+                i = i + 1
+            }
+            if list.push(messages, state.cat_note) == false { return state }
+            return State { ..state, cat_messages: messages, cat_note: "" }
+        }
+        narrow => { return State { ..state, compact: true, medium: false, spacing: controls.responsive_spacing(state.space_x / 56,true) } }
+        tablet => { return State { ..state, compact: false, medium: true, spacing: controls.responsive_spacing(state.space_x / 56,false) } }
+        wide => { return State { ..state, compact: false, medium: false, spacing: controls.responsive_spacing(state.space_x / 56,false) } }
+        mode(n) => { return State { ..state, dark: n, mode_x: controls.segment_offset(n) } }
+        tint(n) => { return State { ..state, accent: n } }
+        space(n) => { return State { ..state, spacing: controls.responsive_spacing(n,state.compact), space_x: controls.segment_offset(n) } }
+        ball_size_step(n) => { let next = ball_style(state: state, r: state.ball_r, g: state.ball_g, b: state.ball_b, size: n, alpha: state.ball_alpha) return next }
+        ball_alpha_step(n) => { let next = ball_style(state: state, r: state.ball_r, g: state.ball_g, b: state.ball_b, size: state.ball_size, alpha: n) return next }
+        ball_red(n) => { let next = ball_style(state: state, r: (n * 255 + 15) / 31, g: state.ball_g, b: state.ball_b, size: state.ball_size, alpha: state.ball_alpha) return next }
+        ball_green(n) => { let next = ball_style(state: state, r: state.ball_r, g: (n * 255 + 15) / 31, b: state.ball_b, size: state.ball_size, alpha: state.ball_alpha) return next }
+        ball_blue(n) => { let next = ball_style(state: state, r: state.ball_r, g: state.ball_g, b: (n * 255 + 15) / 31, size: state.ball_size, alpha: state.ball_alpha) return next }
+        glass_preset(code) => { let next = glass_tint(state: state, r: code / 65536, g: code / 256 % 256, b: code % 256, alpha: state.glass_alpha) return next }
+        glass_red(n) => { let v = (n * 255 + 15) / 31 let next = glass_tint(state: state, r: v, g: state.glass_g, b: state.glass_b, alpha: state.glass_alpha) return next }
+        glass_green(n) => { let v = (n * 255 + 15) / 31 let next = glass_tint(state: state, r: state.glass_r, g: v, b: state.glass_b, alpha: state.glass_alpha) return next }
+        glass_blue(n) => { let v = (n * 255 + 15) / 31 let next = glass_tint(state: state, r: state.glass_r, g: state.glass_g, b: v, alpha: state.glass_alpha) return next }
+        glass_mix(n) => { let v = n * 5 let next = glass_tint(state: state, r: state.glass_r, g: state.glass_g, b: state.glass_b, alpha: v) return next }
+        glass_zoom_step(n) => {
+            let x = controls.slider_offset(n,150)
+            return State { ..state, glass_zoom: n, glass_zx: x, glass_word: state.glass_word % 281474976710656 + (n + 50) * 281474976710656 }
+        }
+        glass_blur_step(n) => {
+            let x = controls.slider_offset(n,8)
+            return State { ..state, glass_blur: n, glass_bx_blur: x, glass_word: state.glass_word % 4294967296 + n * 4294967296 + (state.glass_zoom + 50) * 281474976710656 }
+        }
+        glass_text(n) => { return State { ..state, glass_ink: n } }
+        roundness(n) => { return State { ..state, rounding: n, round_x: controls.segment_offset((n - 6) / 12) } }
+        motion => {
+            let enabled = state.motion == false
+            return State { ..state, motion: enabled, knob_x: controls.toggle_offset(enabled) }
+        }
+        reset => { return State { ..state, mode_x: 0, space_x: 56, round_x: 56, knob_x: 15, dark: 0, accent: 5854701, spacing: controls.responsive_spacing(1,state.compact), rounding: 18, motion: true } }
+        draft(value) => { return State { ..state, draft: value } }
+        entry => { return State { ..state, entering: true } }
+        save => {
+            if state.draft == "" || list.len(state.tasks) >= 60 { return State { ..state, entering: false } }
+            let next = list<string>()
+            for task in state.tasks {
+                if list.push(next, task) == false { return state }
+            }
+            if list.push(next, state.draft) == false { return state }
+            return State { ..state, tasks: next, draft: "", entering: false }
+        }
+        go_transfers => { let result = apply_route(state: state, target: ROUTE_TRANSFERS, direction: 0) return result }
+        go_tasks => { let result = apply_route(state: state, target: ROUTE_TASKS, direction: 0) return result }
+        go_appearance => { let result = apply_route(state: state, target: ROUTE_APPEARANCE, direction: 0) return result }
+        go_completed => { let result = apply_route(state: state, target: ROUTE_COMPLETED, direction: 0) return result }
+        go_preferences => { let result = apply_route(state: state, target: ROUTE_PREFERENCES, direction: 0) return result }
+        route_back => { let result = apply_route(state: state, target: state.route_current, direction: -1) return result }
+        route_forward => { let result = apply_route(state: state, target: state.route_current, direction: 1) return result }
+        popup(id) => { return State { ..state, popup: id } }
+        close => { return State { ..state, popup: 0 } }
+        pick => { return State { ..state, picking: 1, popup: 0 } }
+        file_drag(phase) => {
+            if phase == 2 { return State { ..state, dragging: false, picking: 2, popup: 0 } }
+            return State { ..state, dragging: phase == 1 }
+        }
+        enqueue => { let result = revise(s: state, op: 7, id: 0) return result }
+        toggle(id) => { let result = revise(s: state, op: 1, id: id) return result }
+        remove(id) => { let result = revise(s: state, op: 2, id: id) return result }
+        batch => { let result = revise(s: state, op: 5, id: 0) return result }
+        retry => { let result = revise(s: state, op: 4, id: 0) return result }
+        confirm => {
+            if total(state,3) == 0 { return state }
+            return State { ..state, popup: 4 }
+        }
+        clear_done => { let result = revise(s: state, op: 3, id: 0) return result }
+        clear_query => { return State { ..state, query: "" } }
+        query(s) => { return State { ..state, query: s } }
+        note(s) => { return State { ..state, note: s } }
+        filter(id) => { return State { ..state, filter: id, popup: 0 } }
+        automatic(n) => { return State { ..state, automatic: n, automatic_x: controls.pair_offset(1-n) } }
+        speed(id) => {
+            let value = controls.number_step(value: id, low: 0, high: 7, increment: 1, direction: 0)
+            return State { ..state, speed: value+1, speed_x: controls.slider_offset(value,7) }
+        }
+        edit_count(value) => { return State { ..state, count_draft: value } }
+        cancel_count => { return State { ..state, count_draft: caption(state.count) } }
+        commit_count => { let next = change_count(state,0) return next }
+        less => { let next = change_count(state,-1) return next }
+        more => { let next = change_count(state,1) return next }
+        details => { return State { ..state, detail: state.detail == false } }
+        finish(i) => {
+            if i < 0 || i >= list.len(state.tasks) { return state }
+            let bits = state.checked ^ (1 << i)
+            if state.motion && bits == (1 << list.len(state.tasks)) - 1 {
+                return State { ..state, checked: bits, burst: state.burst + 1 }
+            }
+            return State { ..state, checked: bits }
+        }
+        add => { let result = revise(s: state, op: 6, id: 0) return result }
+        noop => { return state }
+    }
+}
+
+// Progress is measured in hundredths of a percent. Running rows share a clock.
+// Only queue edits rebuild the list. The worker publishes scalar ticks.
+struct Transfer { id: i64, name: string, ext: string, size: i64, base: i64, start: i64, phase: i64 }
+
+
+pure fn amount(f: Transfer, clock: i64) -> i64 {
+    if f.phase != 1 { return f.base }
+    let n = f.base + clock - f.start
+    if n >= 10000 { return 10000 }
+    return n
+}
+
+pure fn phase(f: Transfer, clock: i64) -> i64 {
+    if amount(f, clock) >= 10000 { return 3 }
+    return f.phase
+}
+
+pure fn fold(b: i64) -> i64 {
+    if b >= 65 && b <= 90 { return b + 32 }
+    return b
+}
+
+pure fn matches(f: Transfer, clock: i64, query: string, filter: i64) -> bool {
+    if f.name == "" || (filter != 0 && filter != phase(f, clock)) { return false }
+    if query == "" { return true }
+    var i = 0
+    while i + text.len(query) <= text.len(f.name) {
+        var j = 0
+        while j < text.len(query) && fold(text.byte(f.name,i+j)) == fold(text.byte(query,j)) { j = j + 1 }
+        if j == text.len(query) { return true }
+        i = i + 1
+    }
+    return false
+}
+
+pure fn row_at(s: State, index: i64) -> Transfer {
+    let item = list.get_or_zero(s.rows,index)
+    return item
+}
+
+pure fn empty_queue(s: State) -> bool {
+    var i = 0
+    while i < list.len(s.rows) {
+        if row_visible(s,i) { return false }
+        i = i + 1
+    }
+    return true
+}
+pure fn total(s: State, kind: i64) -> i64 {
+    var n = 0
+    var index = 0
+    while index < list.len(s.rows) {
+        let f = row_at(s,index)
+        index = index + 1
+        if f.name != "" && (kind == 0 || kind == phase(f,s.clock)) { n = n + 1 }
+    }
+    return n
+}
+
+pure fn eased(n: i64, motion: bool) -> i64 {
+    let t = n % 100
+    if motion == false { return n - t }
+    return n - t + t*t*(300-2*t)/10000
+}
+
+pure fn overall(s: State) -> i64 {
+    var loaded = 0
+    var weight = 0
+    var index = 0
+    while index < list.len(s.rows) {
+        let f = row_at(s,index)
+        index = index + 1
+        if f.name != "" {
+            var size = f.size
+            if size < 1 { size = 1 }
+            if size > 10000000000000 { size = 10000000000000 }
+            loaded = loaded + size * eased(amount(f,s.clock),s.motion)
+            weight = weight + size
+        }
+    }
+    if weight == 0 { return 0 }
+    return loaded / weight
+}
+
+pure fn status_text(kind: i64) -> string {
+    if kind == 1 { return "上传中" }
+    if kind == 2 { return "已暂停" }
+    if kind == 3 { return "已完成" }
+    if kind == 4 { return "失败" }
+    return "全部状态"
+}
+pure fn file_status(f: Transfer, clock: i64) -> string {
+    let label = status_text(phase(f,clock))
+    let pct = amount(f,clock) / 100
+    return "${label} · ${pct}%"
+}
+pure fn size_text(size: i64) -> string {
+    if size >= 1048576 {
+        let tenths = (size / 1024 * 10 + 512) / 1024
+        let whole = tenths / 10
+        let part = tenths % 10
+        return "${whole}.${part} MB"
+    }
+    let kb = (size + 1023) / 1024
+    return "${kb} KB"
+}
+
+pure fn summary(s: State) -> string {
+    let done = total(s,3)
+    let count = total(s,0)
+    return "已完成 ${done} / ${count}"
+}
+pure fn percent_label(n: i64) -> string {
+    let pct = n / 100
+    return "${pct}%"
+}
+pure fn all_label(s: State) -> string {
+    if total(s,1) > 0 { return "全部暂停" }
+    return "全部继续"
+}
+
+pure fn change_count(s: State, direction: i64) -> State {
+    match controls.number_parse(draft: s.count_draft, decimals: 0) {
+        ok(value) => {
+            let count = controls.number_step(value: value, low: 1, high: 10, increment: 1, direction: direction)
+            if value < 1 || value > 10 {
+                return State { ..s, count: count, count_draft: caption(count), status: "已限制为 1–10", ttl: 16 }
+            }
+            return State { ..s, count: count, count_draft: caption(count) }
+        }
+        err(reason) => { return State { ..s, count_draft: caption(s.count), status: "请输入 1–10 的整数", ttl: 16 } }
+    }
+}
+
+pure fn caption(n: i64) -> string { return "${n}" }
+
+// One immutable pass. A positive id addresses a single row, zero addresses the queue.
+pure fn revise(s: State, op: i64, id: i64) -> State {
+    let rows = list<Transfer>()
+    let pause = total(s,1) > 0
+    var serial = s.serial
+    var deadline = s.clock
+    var msg = ""
+    var index = 0
+    while index < list.len(s.rows) {
+        let f = row_at(s,index)
+        index = index + 1
+        let k = phase(f,s.clock)
+        let n = amount(f,s.clock)
+        var next = k
+        if op == 1 && f.id == id && k != 3 {
+            if k == 1 { next = 2 } else { next = 1 }
+        }
+        if op == 2 && f.id == id { next = 0 msg = "已移除一条记录" }
+        if op == 3 && k == 3 { next = 0 msg = "已清除完成记录" }
+        if op == 4 && k == 4 { next = 1 }
+        if op == 5 {
+            if pause && k == 1 { next = 2 }
+            if pause == false && k == 2 { next = 1 }
+        }
+        if next != 0 && f.name != "" {
+            if list.push(rows, Transfer { ..f, phase: next, start: s.clock, base: n }) == false { return s }
+            if next == 1 && deadline < s.clock + 10000 - n { deadline = s.clock + 10000 - n }
+        }
+    }
+    if op == 6 || op == 7 {
+        if list.len(rows) >= 64 { return State { ..s, picking: 0, pending: list<Transfer>(), popup: 0, status: "队列已满", ttl: 18 } }
+        if op == 7 {
+            var added = 0
+            while added < list.len(s.pending) && list.len(rows) < 64 {
+                let item = list.get_or_zero(s.pending,added)
+                serial = serial + 1
+                if list.push(rows,Transfer { ..item, id: serial, start: s.clock, phase: 2-s.automatic }) == false { break }
+                added = added + 1
+            }
+            if s.automatic == 1 { deadline = s.clock + 10000 }
+            msg = "已加入 ${added} 个文件"
+            if added < list.len(s.pending) { msg = "队列已满，已加入 ${added} 个文件" }
+            return State { ..s, rows: rows, pending: list<Transfer>(), picking: 0, deadline: deadline, serial: serial, query: "", filter: 0, tab_x: 0, popup: 0, status: msg, ttl: 18 }
+        }
+        var count = 0
+        while count < s.count && list.len(rows) < 64 {
+            serial = serial + 1
+            let number = serial - 4
+            if list.push(rows,Transfer { id: serial, name: "湖边随拍-${number}.jpg", ext: "JPG", size: 1200000+number*52000, base: 0, start: s.clock, phase: 2-s.automatic }) == false { return s }
+            count = count + 1
+        }
+        if s.automatic == 1 { deadline = s.clock + 10000 }
+        return State { ..s, rows: rows, deadline: deadline, serial: serial, query: "", filter: 0, tab_x: 0, popup: 0, status: "已加入 ${count} 个文件", ttl: 18 }
+    }
+    return State { ..s, rows: rows, deadline: deadline, popup: 0, status: msg, ttl: 18 }
+}
+
+pure fn row_visible(s: State, f: i64) -> bool {
+    let r = row_at(s,f)
+    return matches(f: r, clock: s.clock, query: s.query, filter: s.filter)
+}
+pure fn row_amount(s: State, f: i64) -> i64 {
+    let r = row_at(s,f)
+    return amount(r,s.clock)
+}
+pure fn row_file_status(s: State, f: i64) -> string {
+    let r = row_at(s,f)
+    return file_status(r,s.clock)
+}
+pure fn row_phase(s: State, f: i64) -> i64 {
+    let r = row_at(s,f)
+    return phase(r,s.clock)
+}
+pure fn row_size(s: State, f: i64) -> i64 {
+    let r = row_at(s,f)
+    return r.size
+}
+pure fn row_ext(s: State, f: i64) -> string {
+    let r = row_at(s,f)
+    return r.ext
+}
+pure fn row_name(s: State, f: i64) -> string {
+    let r = row_at(s,f)
+    return r.name
+}
+pure fn file_info(s: State, f: i64) -> View {
+    return ui.row(width: Size.fill, height: Size.fixed(46.0), gap: 10.0, align: Align.center, children: [
+        ui.stack(width: Size.fixed(42.0), height: Size.fill, children: [
+            ui.if(condition: row_ext(s,f) == "JPG", child: controls.file_badge(label: "JPG", bg: ui.rgb(r: 229,g: 242,b: 239,dark: ui.rgb(26,55,51)), ink: ui.rgb(r: 8,g: 124,b: 106,dark: ui.rgb(79,211,178)))),
+            ui.if(condition: row_ext(s,f) == "ZIP", child: controls.file_badge(label: "ZIP", bg: ui.rgb(r: 242,g: 237,b: 248,dark: ui.rgb(54,43,68)), ink: ui.rgb(r: 128,g: 82,b: 189,dark: ui.rgb(192,151,248)))),
+            ui.if(condition: row_ext(s,f) == "PDF", child: controls.file_badge(label: "PDF", bg: ui.rgb(r: 249,g: 236,b: 236,dark: ui.rgb(68,42,43)), ink: ui.rgb(r: 197,g: 69,b: 69,dark: ui.rgb(255,143,143)))),
+            ui.if(condition: row_ext(s,f) != "JPG" && row_ext(s,f) != "ZIP" && row_ext(s,f) != "PDF", child: controls.file_badge(label: row_ext(s,f), bg: ui.rgb(r: 232,g: 239,b: 255,dark: ui.rgb(42,53,75)), ink: ui.rgb(r: 33,g: 105,b: 235,accent: true)))
+        ]),
+        ui.box(width: Size.fill, height: Size.fill, overflow: "hidden", border_width: 0.0, child: ui.column(width: Size.fill, children: [
+            controls.body(label: row_name(s,f)), controls.muted(label: size_text(row_size(s,f)))
+        ]))
+    ])
+}
+pure fn file_meter(s: State, f: i64, clock: i64, motion: bool) -> View {
+    return ui.column(width: Size.fill, height: Size.fixed(34.0), gap: 5.0, children: [
+        ui.row(width: Size.fill, height: Size.fixed(22.0), align: Align.center, gap: 3.0, children: [
+            ui.stack(width: Size.fixed(18.0), height: Size.fill, align: Align.center, children: [
+                ui.if(condition: row_phase(s,f) == 1, child: controls.spinner(frame: (clock / 25) % 4)),
+                ui.if(condition: row_phase(s,f) == 3, child: ui.box(shape: "check", width: Size.fixed(13.0), height: Size.fixed(13.0), background: ui.rgb(0,145,107), border_width: 0.0, child: ui.text(value: "")))
+            ]),
+            ui.stack(width: Size.fill, height: Size.fill, children: [
+            ui.if(condition: row_phase(s,f) == 3, child: ui.text(value: row_file_status(s,f),width: Size.fill,height: Size.fill,style: TextStyle { size: 12.0,weight: FontWeight.normal,color: ui.rgb(r: 0,g: 133,b: 100,dark: ui.rgb(95,213,184)) })),
+            ui.if(condition: row_phase(s,f) == 4, child: ui.text(value: row_file_status(s,f),width: Size.fill,height: Size.fill,style: TextStyle { size: 12.0,weight: FontWeight.normal,color: ui.rgb(r: 193,g: 60,b: 56,dark: ui.rgb(255,134,128)) })),
+            ui.if(condition: row_phase(s,f) < 3, child: controls.muted(label: row_file_status(s,f)))
+            ])
+        ]),
+        controls.progress(value: eased(row_amount(s,f),motion), maximum: 10000)
+    ])
+}
+pure fn file_actions(s: State, f: i64, clock: i64, change: Event, discard: Event) -> View {
+    return ui.row(width: Size.fixed(74.0), height: Size.fixed(34.0), gap: 6.0, children: [
+        ui.stack(width: Size.fixed(34.0),height: Size.fill,children: [
+            ui.if(condition: row_phase(s,f) == 1, child: controls.plain_icon(asset: "pause",label: "暂停",action: change)),
+            ui.if(condition: row_phase(s,f) == 2, child: controls.plain_icon(asset: "resume",label: "继续",action: change)),
+            ui.if(condition: row_phase(s,f) == 4, child: controls.plain_icon(asset: "retry",label: "重试",action: change))
+        ]),
+        controls.plain_icon(asset: "remove",label: "移除",action: discard)
+    ])
+}
+pure fn file_row(s: State, f: i64, clock: i64, compact: bool, motion: bool, change: Event, discard: Event) -> View {
+    return controls.file_row(compact: compact, info: file_info(s,f),
+        meter_view: file_meter(s: s, f: f, clock: clock, motion: motion),
+        actions: file_actions(s: s, f: f, clock: clock, change: change, discard: discard))
+}
+
+pure fn files(state: State, rows: View) -> View {
+    return ui.column(width: Size.fill, gap: 10.0, adaptive_gap: true, children: [
+        controls.drop_zone(active: state.dragging, hint: "松开以添加文件", content: controls.progress_panel(compact: state.compact, asset: "cloud",title: summary(state), detail: percent_label(overall(state)),
+            value: overall(state), maximum: 10000, action_label: all_label(state), action: Event.batch)),
+        ui.row(width: Size.fill, gap: 8.0, align: Align.center, children: [
+            controls.pictogram(asset: "search"),
+            controls.search(value: state.query, hint: "搜索文件", changed: Event.query, submit: Event.noop, clear: Event.clear_query),
+            controls.select_icon(label: status_text(state.filter), asset: "chevron", open: popup(1))
+        ]),
+        rows,
+        ui.if(condition: empty_queue(state),child: controls.empty(title: "没有符合条件的文件",detail: "更换筛选条件或选择文件")),
+        ui.row(width: Size.fill, align: Align.center,children: [
+            ui.if(condition: state.compact == false, child: controls.muted(label: "可拖入文件 · 仅本地模拟，不发送文件")),
+            ui.if(condition: state.compact, child: controls.muted(label: "可拖入文件 · 仅本地模拟")),
+            ui.box(width: Size.fixed(98.0),border_width: 0.0,child: controls.secondary(label: "清除已完成",action: Event.confirm))
+        ])
+    ])
+}
+
+pure fn settings(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 12.0, children: [
+
+        controls.card(children: [
+            ui.row(width: Size.fill, align: Align.center, children: [
+                controls.body(label: "新增文件"),
+                controls.sliding_two(offset: state.automatic_x, first: "自动开始", second: "手动开始", left: automatic(1), right: automatic(0))
+            ]),
+            controls.divider(),
+            ui.row(width: Size.fill,height: Size.fixed(48.0),align: Align.center,gap: 6.0,children: [
+                controls.body(label: "模拟速度"),
+                controls.slider(label: "模拟速度",position: state.speed - 1,steps: 7,offset: state.speed_x,changed: speed(state.speed - 1)),
+                ui.text(value: rate(state.speed),width: Size.fixed(42.0),height: Size.fixed(22.0),
+                    style: TextStyle {size: 13.0,weight: FontWeight.normal,color: ui.rgb(r: 25,g: 28,b: 33,dark: ui.rgb(244,245,247))})
+            ]),
+            controls.divider(),
+            ui.row(width: Size.fill,height: Size.fixed(48.0),align: Align.center,children: [
+                controls.body(label: "每次添加的示例数"),
+                controls.number_field(value: state.count_draft, changed: Event.edit_count, commit: Event.commit_count,
+                    cancel: Event.cancel_count, decrease: Event.less, increase: Event.more)
+            ]),
+            controls.divider(),
+            ui.row(width: Size.fill,height: Size.fixed(40.0),align: Align.center,children: [
+                controls.body(label: "队列备注"),
+                ui.box(width: Size.fixed(110.0),border_width: 0.0,child: controls.secondary(label: "查看详情 ›", action: popup(5)))
+            ]),
+            controls.editor(value: state.note, hint: "写下这批文件的用途…", changed: Event.note),
+            controls.muted(label: note_length(state.note))
+        ]),
+        controls.disclosure(label: "模拟选项", expanded: state.detail, toggle: Event.details,
+            children: [controls.muted(label: "示例文件只生成名称和大小。偏好与备注仅在当前页面保留。"),
+                controls.primary(label: "添加示例文件",action: Event.add)])
+    ])
+}
+pure fn rate(speed: i64) -> string {
+    let n = speed / 2
+    if speed % 2 == 0 { return "${n}×" }
+    return "${n}.5×"
+}
+pure fn note_length(value: string) -> string {
+    var i = 0
+    var n = 0
+    while i < text.len(value) {
+        if (text.byte(value,i) & 192) != 128 { n = n+1 }
+        i = i+1
+    }
+    return "${n} / 200"
+}
+
+pure fn tally(bits: i64, total: i64) -> string {
+    var n = 0
+    var i = 0
+    while i < total {
+        n = n + ((bits >> i) & 1)
+        i = i + 1
+    }
+    return "已完成 ${n} / ${total}"
+}
+
+pure fn choice_row(label: string, control: View) -> View {
+    return ui.row(width: Size.fill, height: Size.fixed(54.0), align: Align.center, children: [
+        controls.body(label: label), control
+    ])
+}
+
+
+pure fn glass_step(value: i64) -> i64 { return (value * 31 + 127) / 255 }
+pure fn glass_tint(state: State, r: i64, g: i64, b: i64, alpha: i64) -> State {
+    let rx = controls.slider_offset(glass_step(r),31)
+    let gx = controls.slider_offset(glass_step(g),31)
+    let bx = controls.slider_offset(glass_step(b),31)
+    let ax = controls.slider_offset(alpha / 5,20)
+    return State { ..state, glass_r: r, glass_g: g, glass_b: b, glass_alpha: alpha,
+        glass_word: r + g * 256 + b * 65536 + alpha * 16777216 + state.glass_blur * 4294967296 + (state.glass_zoom + 50) * 281474976710656, glass_code: r * 65536 + g * 256 + b,
+        glass_rx: rx, glass_gx: gx, glass_bx: bx, glass_ax: ax }
+}
+pure fn glass_slider(label: string, value: i64, suffix: string, step: i64, steps: i64, offset: i64, action: Event) -> View {
+    return ui.row(width: Size.fill, height: Size.fixed(36.0), gap: 4.0, align: Align.center, children: [
+        controls.body(label: label),
+        controls.slider(label: label, position: step, steps: steps, offset: offset, changed: action),
+        ui.text(value: "${value}${suffix}", width: Size.fixed(43.0), height: Size.fixed(24.0),
+            style: TextStyle { size: 13.0, color: ui.rgb(r: 67,g: 79,b: 97,dark: ui.rgb(215,223,235)) })
+    ])
+}
+pure fn glass_text_choice(label: string, selected: bool, action: Event) -> View {
+    return ui.stack(width: Size.fill, height: Size.fixed(36.0), children: [
+        ui.if(condition: selected, child: ui.button(text: label, event: action, width: Size.fill, height: Size.fill,
+            radius: 8.0, border_width: 0.0, background: ui.rgb(r: 220,g: 233,b: 252,dark: ui.rgb(58,76,107)),
+            style: TextStyle { size: 13.0, weight: FontWeight.bold, color: ui.rgb(r: 24,g: 80,b: 176,dark: ui.rgb(192,215,255)) })),
+        ui.if(condition: selected == false, child: ui.button(text: label, event: action, width: Size.fill, height: Size.fill,
+            radius: 8.0, border_width: 0.0, background: ui.rgb(r: 240,g: 242,b: 246,dark: ui.rgb(48,52,58)),
+            style: TextStyle { size: 13.0, color: ui.rgb(r: 55,g: 65,b: 83,dark: ui.rgb(218,223,232)) }))
+    ])
+}
+pure fn glass_zoom_caption(step: i64) -> string {
+    let percent = step + 50
+    let whole = percent / 100
+    let fraction = percent % 100
+    if fraction < 10 { return "${whole}.0${fraction}×" }
+    return "${whole}.${fraction}×"
+}
+pure fn ball_style(state: State, r: i64, g: i64, b: i64, size: i64, alpha: i64) -> State {
+    // Layout: zoom lane carries red and opacity, blur lane green, blue and size.
+    let word = g + b * 256 + size * 65536 + r * 1048576 + alpha * 5 * 268435456
+    return State { ..state, ball_word: word, ball_r: r, ball_g: g, ball_b: b, ball_size: size, ball_alpha: alpha,
+        ball_rx: controls.slider_offset(glass_step(r),31), ball_gx: controls.slider_offset(glass_step(g),31),
+        ball_bx: controls.slider_offset(glass_step(b),31), ball_sx: controls.slider_offset(size,10),
+        ball_ax: controls.slider_offset(alpha,20) }
+}
+pure fn ball_panel(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 2.0, children: [
+        controls.divider(),
+        controls.heading(label: "导航球"),
+        glass_slider(label: "大小", value: 50 + state.ball_size * 10, suffix: "%", step: state.ball_size, steps: 10, offset: state.ball_sx, action: ball_size_step(state.ball_size)),
+        glass_slider(label: "不透明度", value: state.ball_alpha * 5, suffix: "%", step: state.ball_alpha, steps: 20, offset: state.ball_ax, action: ball_alpha_step(state.ball_alpha)),
+        glass_slider(label: "球红", value: state.ball_r, suffix: "", step: glass_step(state.ball_r), steps: 31, offset: state.ball_rx, action: ball_red(glass_step(state.ball_r))),
+        glass_slider(label: "球绿", value: state.ball_g, suffix: "", step: glass_step(state.ball_g), steps: 31, offset: state.ball_gx, action: ball_green(glass_step(state.ball_g))),
+        glass_slider(label: "球蓝", value: state.ball_b, suffix: "", step: glass_step(state.ball_b), steps: 31, offset: state.ball_bx, action: ball_blue(glass_step(state.ball_b)))
+    ])
+}
+pure fn glass_panel(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 2.0, children: [
+        controls.heading(label: "导航玻璃"),
+        ui.row(width: Size.fill, height: Size.fixed(36.0), gap: 4.0, align: Align.center, children: [
+            controls.swatch(label: "淡蓝", ink: ui.rgb(187,223,255), selected: state.glass_code == 12312575, action: glass_preset(12312575)),
+            controls.swatch(label: "白色", ink: ui.rgb(255,255,255), selected: state.glass_code == 16777215, action: glass_preset(16777215)),
+            controls.swatch(label: "薄荷", ink: ui.rgb(187,245,220), selected: state.glass_code == 12318172, action: glass_preset(12318172)),
+            controls.swatch(label: "淡紫", ink: ui.rgb(221,205,255), selected: state.glass_code == 14536191, action: glass_preset(14536191)),
+            controls.swatch(label: "蜜桃", ink: ui.rgb(255,207,178), selected: state.glass_code == 16764850, action: glass_preset(16764850))
+        ]),
+        glass_slider(label: "着色", value: state.glass_alpha, suffix: "%", step: state.glass_alpha / 5, steps: 20, offset: state.glass_ax, action: glass_mix(state.glass_alpha / 5)),
+        glass_slider(label: "红", value: state.glass_r, suffix: "", step: glass_step(state.glass_r), steps: 31, offset: state.glass_rx, action: glass_red(glass_step(state.glass_r))),
+        glass_slider(label: "绿", value: state.glass_g, suffix: "", step: glass_step(state.glass_g), steps: 31, offset: state.glass_gx, action: glass_green(glass_step(state.glass_g))),
+        glass_slider(label: "蓝", value: state.glass_b, suffix: "", step: glass_step(state.glass_b), steps: 31, offset: state.glass_bx, action: glass_blue(glass_step(state.glass_b))),
+        glass_slider(label: "模糊", value: state.glass_blur, suffix: " px", step: state.glass_blur, steps: 8, offset: state.glass_bx_blur, action: glass_blur_step(state.glass_blur)),
+        ui.row(width: Size.fill, height: Size.fixed(36.0), gap: 4.0, align: Align.center, children: [
+            controls.body(label: "放大倍数"),
+            controls.slider(label: "放大倍数", position: state.glass_zoom, steps: 150, offset: state.glass_zx, changed: glass_zoom_step(state.glass_zoom)),
+            ui.text(value: glass_zoom_caption(state.glass_zoom), width: Size.fixed(53.0), height: Size.fixed(24.0),
+                style: TextStyle { size: 13.0, color: ui.rgb(r: 67,g: 79,b: 97,dark: ui.rgb(215,223,235)) })
+        ]),
+        controls.body(label: "文字颜色"),
+        ui.row(width: Size.fill, height: Size.fixed(36.0), gap: 4.0, children: [
+            glass_text_choice(label: "随主题", selected: state.glass_ink == 0, action: glass_text(0)),
+            glass_text_choice(label: "深字", selected: state.glass_ink == 1, action: glass_text(1)),
+            glass_text_choice(label: "浅字", selected: state.glass_ink == 2, action: glass_text(2))
+        ]),
+
+    ])
+}
+pure fn appearance(state: State) -> View {
+    return ui.box(width: Size.fill, background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(32,35,40)), border_width: 0.0, radius: 18.0,
+        padding: ui.insets_all(18.0), adaptive_padding: true, child: ui.column(width: Size.fill, gap: 4.0, children: [
+            controls.heading(label: "外观"),
+            choice_row(label: "模式", control: controls.sliding_three(offset: state.mode_x,
+                first: "浅色", second: "深色", third: "自动", left: mode(0), middle: mode(1), right: mode(2))),
+            controls.divider(),
+            ui.row(width: Size.fill, align: Align.center, height: Size.fixed(54.0), gap: 3.0, children: [
+                controls.body(label: "强调色"),
+                controls.swatch(label: "蓝色", ink: ui.rgb(33,105,235), selected: state.accent == 2189803, action: tint(2189803)),
+                controls.swatch(label: "紫色", ink: ui.rgb(113,73,205), selected: state.accent == 7424461, action: tint(7424461)),
+                controls.swatch(label: "绿色", ink: ui.rgb(0,131,107), selected: state.accent == 33643, action: tint(33643)),
+                controls.swatch(label: "橙色", ink: ui.rgb(195,84,22), selected: state.accent == 12801046, action: tint(12801046)),
+                controls.swatch(label: "玫红", ink: ui.rgb(206,57,101), selected: state.accent == 13515109, action: tint(13515109))
+            ]),
+            controls.divider(),
+            choice_row(label: "间距", control: controls.sliding_three(offset: state.space_x,
+                first: "紧凑", second: "标准", third: "宽松", left: space(0), middle: space(1), right: space(2))),
+            controls.divider(),
+            choice_row(label: "圆角", control: controls.sliding_three(offset: state.round_x,
+                first: "小", second: "中", third: "大", left: roundness(6), middle: roundness(18), right: roundness(30))),
+            controls.divider(),
+            controls.sliding_toggle(label: "过渡动画", offset: state.knob_x, checked: state.motion, action: Event.motion)
+        ]))
+}
+
+pure fn notes(state: State, checklist: View) -> View {
+    return ui.box(width: Size.fill, overflow: "hidden", corner_radius: state.rounding, radius: 18.0,
+        transition_ms: 150, transition_easing: "out", border_width: 0.0, background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(32,35,40)),
+        shadow_color: ui.rgb(18,40,73), shadow_blur: 14.0, shadow_opacity: 0.07, shadow_offset_y: 4.0,
+        child: controls.image_card_content(compact: state.route_current == ROUTE_APPEARANCE || state.compact,
+            compact_cover: ui.image(source: "lake", width: Size.fill, height: Size.fixed(124.0), fit: "cover"),
+            cover: ui.image(source: "lake", width: Size.fill, height: Size.fixed(170.0), fit: "cover"),
+            children: [
+                ui.column(width: Size.fill, gap: 6.0, children: [
+                    ui.column(width: Size.fill, gap: 14.0, adaptive_gap: true, children: [
+                        ui.column(width: Size.fill, gap: 6.0, children: [
+                            ui.row(width: Size.fill, align: Align.center, children: [
+                                controls.heading(label: "周末去湖边"),
+                                ui.text(value: "TZPad", style: TextStyle { size: 12.0, weight: FontWeight.normal, color: ui.rgb(r: 100, g: 107, b: 118, dark: ui.rgb(173,180,193)) })
+                            ]),
+                            controls.muted(label: "周六早上 7:30，北门集合。")
+                        ]),
+                        checklist
+                    ]),
+                    blank(height: Size.fixed(5.0)),
+                    ui.if(condition: state.route_current == ROUTE_COMPLETED && state.checked == 0, child: controls.muted(label: "还没有完成的事项")),
+                    ui.if(condition: state.entering, child: controls.field(value: state.draft, hint: "输入事项，回车添加", changed: Event.draft, submit: Event.save)),
+                    controls.divider(),
+                    ui.row(width: Size.fill, height: Size.fixed(40.0), align: Align.center, children: [
+                        controls.muted(label: tally(bits: state.checked, total: list.len(state.tasks))),
+                        ui.if(condition: state.route_current != ROUTE_COMPLETED, child: ui.box(width: Size.fixed(102.0), border_width: 0.0,
+                            child: ui.stack(width: Size.fill, height: Size.fixed(36.0), children: [
+                                ui.if(condition: state.entering == false, child: controls.primary(label: "＋ 添加事项", action: Event.entry)),
+                                ui.if(condition: state.entering, child: controls.primary(label: "保存", action: Event.save))
+                            ])))
+                    ])
+                ])
+            ]))
+}
+
+pure fn blank(height: Size) -> View {
+    return ui.box(height: height, width: Size.fill, border_width: 0.0, child: ui.text(value: ""))
+}
+
+pure fn stage(state: State, card: View) -> View {
+    return ui.column(width: Size.fill, gap: 12.0, children: [
+        ui.if(condition: state.compact && state.route_current == ROUTE_APPEARANCE, child: appearance(state)),
+        ui.row(width: Size.fill, gap: 12.0, children: [
+            ui.if(condition: state.route_current == ROUTE_APPEARANCE && state.compact == false, child: ui.box(width: Size.fixed(308.0), border_width: 0.0, child: appearance(state))),
+            ui.box(width: Size.fill, background: ui.rgb(r: 231, g: 237, b: 246, dark: ui.rgb(27,32,41)), radius: 22.0, border_width: 0.0,
+                child: ui.column(width: Size.fill, gap: 0.0, children: [
+                    ui.if(condition: state.compact == false || state.route_current == ROUTE_APPEARANCE, child: blank(height: Size.fixed(16.0))),
+                    ui.row(width: Size.fill, children: [
+                        ui.if(condition: state.route_current != ROUTE_APPEARANCE && state.compact == false, child: ui.box(width: Size.fraction(0.375), height: Size.fixed(1.0), border_width: 0.0, child: ui.text(value: ""))),
+                        ui.if(condition: state.route_current == ROUTE_APPEARANCE, child: ui.box(width: Size.fixed(14.0), height: Size.fixed(1.0), border_width: 0.0, child: ui.text(value: ""))),
+                        card,
+                        ui.if(condition: state.route_current != ROUTE_APPEARANCE && state.compact == false, child: ui.box(width: Size.fraction(0.375), height: Size.fixed(1.0), border_width: 0.0, child: ui.text(value: ""))),
+                        ui.if(condition: state.route_current == ROUTE_APPEARANCE, child: ui.box(width: Size.fixed(14.0), height: Size.fixed(1.0), border_width: 0.0, child: ui.text(value: "")))
+                    ]),
+                    ui.if(condition: state.compact == false || state.route_current == ROUTE_APPEARANCE, child: blank(height: Size.fixed(16.0)))
+                ]))
+        ])
+    ])
+}
+
+pure fn components(state: State, rows: View) -> View {
+    return ui.box(drop_event: file_drag(0), width: Size.fill, radius: 22.0, background: ui.rgb(r: 255, g: 255, b: 255, dark: ui.rgb(32,35,40)), padding: ui.insets_all(18.0), adaptive_padding: true, border_width: 0.0,
+        child: ui.column(width: Size.fill, gap: 12.0, adaptive_gap: true, children: [
+            ui.row(width: Size.fill, align: Align.center, children: [
+                controls.heading(label: "文件上传"),
+                controls.illustrated_action(asset: "upload", label: "上传文件", action: Event.pick)
+            ]),
+            ui_tabs.sliding_pair(offset: state.tab_x,first: "传输列表",second: "偏好设置",left: Event.go_transfers,right: Event.go_preferences,
+                tools: ui.row(width: Size.fixed(72.0),height: Size.fixed(34.0),gap: 4.0,children: [
+                    controls.hint_button(asset: "info", label: "进度说明", id: "info", action: popup(2)),
+                    controls.hint_button(asset: "more", label: "更多操作", id: "more", action: popup(3))
+                ])),
+            ui.if(condition: state.route_current == ROUTE_TRANSFERS, child: files(state,rows)),
+            ui.if(condition: state.route_current == ROUTE_PREFERENCES, child: settings(state))
+        ]))
+}
+
+pure fn route_history() -> View {
+    return ui.row(width: Size.fixed(72.0), gap: 4.0, align: Align.center, children: [
+        ui.button(text: "←", event: Event.route_back, width: Size.fixed(34.0), height: Size.fixed(28.0), border_width: 0.0,
+            background: ui.rgb(r: 242, g: 244, b: 248, dark: ui.rgb(41,45,51)), hover_background: ui.rgb(221,227,236)),
+        ui.button(text: "→", event: Event.route_forward, width: Size.fixed(34.0), height: Size.fixed(28.0), border_width: 0.0,
+            background: ui.rgb(r: 242, g: 244, b: 248, dark: ui.rgb(41,45,51)), hover_background: ui.rgb(221,227,236))
+    ])
+}
+
+pure fn header(state: State) -> View {
+    return ui.row(width: Size.fill, height: Size.fixed(56.0), align: Align.center, gap: 8.0, children: [
+        ui.box(width: Size.fixed(32.0), height: Size.fixed(32.0), radius: 9.0, border_width: 0.0, background: ui.rgb(r: 33, g: 105, b: 235, accent: true), child: ui.image(source: "logo", width: Size.fill, height: Size.fill)),
+        ui.text(value: "TZ UI", style: TextStyle { size: 18.0, weight: FontWeight.bold, color: ui.rgb(r: 25, g: 28, b: 33, dark: ui.rgb(244,245,247)) }),
+        ui.if(condition: state.medium == false && state.compact == false, child: ui.text(value: "│  样式预览", style: TextStyle { size: 13.0, weight: FontWeight.normal, color: ui.rgb(r: 100, g: 107, b: 118, dark: ui.rgb(173,180,193)) })),
+        blank(height: Size.fixed(1.0)),
+        ui.if(condition: state.medium, child: ui.box(width: Size.fixed(328.0), height: Size.fixed(1.0), border_width: 0.0, child: ui.text(value: ""))),
+        ui.if(condition: state.medium, child: blank(height: Size.fixed(1.0))),
+        ui.box(width: Size.fixed(86.0), border_width: 0.0, child: controls.secondary(label: "组件库", action: Event.go_catalog)),
+        ui.box(width: Size.fixed(99.0), border_width: 0.0, child: ui.stack(width: Size.fill, height: Size.fixed(36.0), align: Align.center, children: [
+            ui.button(text: "    恢复默认", event: Event.reset, width: Size.fill, height: Size.fill, radius: 9.0,
+                background: ui.rgb(r: 245, g: 246, b: 248, dark: ui.rgb(17,19,23)), hover_background: ui.rgb(r: 240, g: 241, b: 244, dark: ui.rgb(48,52,58)), border_width: 0.0, style: TextStyle { size: 13.0, weight: FontWeight.normal, color: ui.rgb(r: 100, g: 107, b: 118, dark: ui.rgb(173,180,193)) }),
+            ui.row(width: Size.fill, align: Align.center, children: [controls.pictogram(asset: "reset")])
+        ]))
+    ])
+}
+
+pure fn catalog_day_key(year: i64, month: i64, slot: i64) -> i64 {
+    return year * 10000 + month * 100 + controls.calendar_slot(year: year, month: month, slot: slot)
+}
+
+pure fn catalog_day_label(year: i64, month: i64, slot: i64) -> string {
+    let day = controls.calendar_slot(year: year, month: month, slot: slot)
+    return controls.number_text(day, 0)
+}
+
+pure fn catalog_day_cell(state: State, slot: i64, pick: Event) -> View {
+    return controls.calendar_range_day(label: catalog_day_label(year: state.cat_year, month: state.cat_month, slot: slot),
+        available: controls.calendar_slot(year: state.cat_year, month: state.cat_month, slot: slot) > 0,
+        endpoint: catalog_day_key(year: state.cat_year, month: state.cat_month, slot: slot) == state.cat_start || catalog_day_key(year: state.cat_year, month: state.cat_month, slot: slot) == state.cat_end,
+        inside: catalog_day_key(year: state.cat_year, month: state.cat_month, slot: slot) > state.cat_start && catalog_day_key(year: state.cat_year, month: state.cat_month, slot: slot) < state.cat_end, action: pick)
+}
+
+pure fn catalog_month_text(year: i64, month: i64) -> string {
+    return text.concat(text.concat(controls.number_text(year, 0), " 年 "), text.concat(controls.number_text(month, 0), " 月"))
+}
+
+pure fn catalog_date_text(key: i64) -> string {
+    return text.concat(text.concat(catalog_month_text(key / 10000, key / 100 % 100), " "),
+        text.concat(controls.number_text(key % 100, 0), " 日"))
+}
+
+pure fn catalog_summary(start: i64, end: i64, awaiting: bool) -> string {
+    let from = catalog_date_text(start)
+    if awaiting { return text.concat(from, " · 请选择结束日期") }
+    if start == end { return from }
+    return text.concat(text.concat(from, " 至 "), catalog_date_text(end))
+}
+
+pure fn catalog_date(state: State) -> View {
+    return controls.card(children: [
+        controls.heading(label: "日期范围与时间"),
+        controls.muted_wrap(label: "选择开始、结束日期。日历固定六行，换月不会推动下面的内容。"),
+        controls.pager(label: catalog_month_text(state.cat_year, state.cat_month),
+            has_previous: state.cat_year > 1 || state.cat_month > 1,
+            has_next: state.cat_year < 9999 || state.cat_month < 12,
+            previous: catalog_month(0), next: catalog_month(1)),
+        controls.calendar_grid(weeks: [
+            controls.calendar_header(),
+            controls.calendar_week(days: [catalog_day_cell(state: state, slot: 0, pick: pick_date(0)), catalog_day_cell(state: state, slot: 1, pick: pick_date(1)), catalog_day_cell(state: state, slot: 2, pick: pick_date(2)), catalog_day_cell(state: state, slot: 3, pick: pick_date(3)), catalog_day_cell(state: state, slot: 4, pick: pick_date(4)), catalog_day_cell(state: state, slot: 5, pick: pick_date(5)), catalog_day_cell(state: state, slot: 6, pick: pick_date(6))]),
+            controls.calendar_week(days: [catalog_day_cell(state: state, slot: 7, pick: pick_date(7)), catalog_day_cell(state: state, slot: 8, pick: pick_date(8)), catalog_day_cell(state: state, slot: 9, pick: pick_date(9)), catalog_day_cell(state: state, slot: 10, pick: pick_date(10)), catalog_day_cell(state: state, slot: 11, pick: pick_date(11)), catalog_day_cell(state: state, slot: 12, pick: pick_date(12)), catalog_day_cell(state: state, slot: 13, pick: pick_date(13))]),
+            controls.calendar_week(days: [catalog_day_cell(state: state, slot: 14, pick: pick_date(14)), catalog_day_cell(state: state, slot: 15, pick: pick_date(15)), catalog_day_cell(state: state, slot: 16, pick: pick_date(16)), catalog_day_cell(state: state, slot: 17, pick: pick_date(17)), catalog_day_cell(state: state, slot: 18, pick: pick_date(18)), catalog_day_cell(state: state, slot: 19, pick: pick_date(19)), catalog_day_cell(state: state, slot: 20, pick: pick_date(20))]),
+            controls.calendar_week(days: [catalog_day_cell(state: state, slot: 21, pick: pick_date(21)), catalog_day_cell(state: state, slot: 22, pick: pick_date(22)), catalog_day_cell(state: state, slot: 23, pick: pick_date(23)), catalog_day_cell(state: state, slot: 24, pick: pick_date(24)), catalog_day_cell(state: state, slot: 25, pick: pick_date(25)), catalog_day_cell(state: state, slot: 26, pick: pick_date(26)), catalog_day_cell(state: state, slot: 27, pick: pick_date(27))]),
+            controls.calendar_week(days: [catalog_day_cell(state: state, slot: 28, pick: pick_date(28)), catalog_day_cell(state: state, slot: 29, pick: pick_date(29)), catalog_day_cell(state: state, slot: 30, pick: pick_date(30)), catalog_day_cell(state: state, slot: 31, pick: pick_date(31)), catalog_day_cell(state: state, slot: 32, pick: pick_date(32)), catalog_day_cell(state: state, slot: 33, pick: pick_date(33)), catalog_day_cell(state: state, slot: 34, pick: pick_date(34))]),
+            controls.calendar_week(days: [catalog_day_cell(state: state, slot: 35, pick: pick_date(35)), catalog_day_cell(state: state, slot: 36, pick: pick_date(36)), catalog_day_cell(state: state, slot: 37, pick: pick_date(37)), catalog_day_cell(state: state, slot: 38, pick: pick_date(38)), catalog_day_cell(state: state, slot: 39, pick: pick_date(39)), catalog_day_cell(state: state, slot: 40, pick: pick_date(40)), catalog_day_cell(state: state, slot: 41, pick: pick_date(41))])
+        ]),
+        controls.muted_wrap(label: catalog_summary(start: state.cat_start, end: state.cat_end, awaiting: state.cat_awaiting)),
+        controls.compact_step_bar(label: text.concat("时间  ", controls.clock_label(state.cat_time)),
+            left: "−", right: "+", left_enabled: true, right_enabled: true,
+            left_action: catalog_time(0), right_action: catalog_time(1))
+    ])
+}
+
+
+pure fn catalog_resource_name(index: i64) -> string {
+    if index == 0 { return "导航栏" }
+    if index == 1 { return "音频面板" }
+    if index == 2 { return "文件上传" }
+    if index == 3 { return "图标集" }
+    if index == 4 { return "输入框" }
+    if index == 5 { return "播放队列" }
+    if index == 6 { return "对话框" }
+    if index == 7 { return "调色板" }
+    if index == 8 { return "视频封面" }
+    if index == 9 { return "偏好设置" }
+    if index == 10 { return "数据图表" }
+    if index == 11 { return "消息列表" }
+    if index == 12 { return "工具栏" }
+    if index == 13 { return "日期选择" }
+    if index == 14 { return "标签页" }
+    return "图片预览"
+}
+
+pure fn catalog_resource_owner(index: i64) -> string {
+    if index % 3 == 0 { return "林夏" }
+    if index % 3 == 1 { return "陈一" }
+    return "许安"
+}
+
+pure fn catalog_resource_index(page: i64, row: i64, reverse: bool) -> i64 {
+    if reverse { return 15 - (page * 4 + row) }
+    return page * 4 + row
+}
+
+pure fn catalog_resource_status(index: i64) -> string {
+    if index % 3 != 0 { return "已发布" }
+    return "草稿"
+}
+
+
+
+pure fn catalog_resource_row(index: i64, row: i64) -> View {
+    return ui_orbit_data.row(header: false,
+        name: ui_orbit_data.cell(label: catalog_resource_name(index), header: false),
+        owner: ui_orbit_data.cell(label: catalog_resource_owner(index), header: false),
+        status: ui_orbit_data.status(label: catalog_resource_status(index), published: index % 3 != 0),
+        updated: ui_orbit_data.cell(label: text.concat(text.from_i64(index + 1), " 分钟前"), header: false))
+}
+
+pure fn catalog_resource_sort(reverse: bool) -> string {
+    if reverse { return "更新时间 ↑" }
+    return "更新时间 ↓"
+}
+
+pure fn catalog_resources(state: State) -> View {
+    return ui_orbit.section(title: "数据表格 · 分页器", english: "Table / Pagination", content:
+        ui_orbit_data.table(title: "项目资源", sort_label: catalog_resource_sort(state.cat_reverse), sort: Event.catalog_sort,
+            header: ui_orbit_data.row(header: true,
+                name: ui_orbit_data.cell(label: "资源名称", header: true),
+                owner: ui_orbit_data.cell(label: "负责人", header: true),
+                status: ui_orbit_data.cell(label: "状态", header: true),
+                updated: ui_orbit_data.cell(label: "更新时间", header: true)),
+            rows: ui.column(width: Size.fill, children: [
+                catalog_resource_row(index: catalog_resource_index(page: state.cat_page, row: 0, reverse: state.cat_reverse), row: 0),
+                catalog_resource_row(index: catalog_resource_index(page: state.cat_page, row: 1, reverse: state.cat_reverse), row: 1),
+                catalog_resource_row(index: catalog_resource_index(page: state.cat_page, row: 2, reverse: state.cat_reverse), row: 2),
+                catalog_resource_row(index: catalog_resource_index(page: state.cat_page, row: 3, reverse: state.cat_reverse), row: 3)
+            ]),
+            pager: ui_orbit_data.pager(summary: "共 16 项", keys: [
+                ui_orbit_data.page_key(label: "‹", enabled: state.cat_page > 0, current: false, action: catalog_turn(state.cat_page - 1)),
+                ui_orbit_data.page_key(label: "1", enabled: true, current: state.cat_page == 0, action: catalog_turn(0)),
+                ui_orbit_data.page_key(label: "2", enabled: true, current: state.cat_page == 1, action: catalog_turn(1)),
+                ui_orbit_data.page_key(label: "3", enabled: true, current: state.cat_page == 2, action: catalog_turn(2)),
+                ui_orbit_data.page_key(label: "4", enabled: true, current: state.cat_page == 3, action: catalog_turn(3)),
+                ui_orbit_data.page_key(label: "›", enabled: state.cat_page < 3, current: false, action: catalog_turn(state.cat_page + 1))
+            ])))
+}
+
+
+pure fn catalog_interaction(state: State) -> View {
+    return controls.card(children: [
+        controls.heading(label: "反馈与标签"),
+        ui.row(width: Size.fill, gap: 8.0, children: [
+            controls.action_status(label: "演示处理中", busy: state.cat_busy, action: catalog_busy(1)),
+            controls.secondary(label: "结束并恢复", action: catalog_busy(0))
+        ]),
+        ui.stack(width: Size.fill, height: Size.fixed(40.0), align: Align.start, children: [
+            ui.if(condition: state.cat_chip, child: controls.chip(label: "原生 UI", remove: Event.catalog_remove_chip)),
+            ui.if(condition: state.cat_chip == false, child: controls.secondary(label: "恢复标签", action: Event.catalog_restore_chip))
+        ]),
+        controls.feedback(title: "组件完全由 TZ 绘制", detail: "点击、按下与忙碌状态共用固定的布局槽。", warning: state.cat_busy)
+    ])
+}
+
+pure fn catalog_picture(index: i64) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        ui.if(condition: index == 0, child: ui.image(source: "lake", width: Size.fill, height: Size.fill, fit: "cover")),
+        ui.if(condition: index == 1, child: ui.image(source: "cloud", width: Size.fill, height: Size.fill, fit: "contain")),
+        ui.if(condition: index == 2, child: ui.image(source: "style", width: Size.fill, height: Size.fill, fit: "contain"))
+    ])
+}
+
+pure fn catalog_picture_counter(index: i64) -> string {
+    if index == 0 { return "1 / 3" }
+    if index == 1 { return "2 / 3" }
+    return "3 / 3"
+}
+
+pure fn catalog_contents(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 12.0, children: [
+        ui_content.carousel(caption: "图片轮播", counter: catalog_picture_counter(state.cat_photo),
+            image: catalog_picture(state.cat_photo), previous: catalog_photo(0), next: catalog_photo(1), preview: Event.catalog_preview),
+        ui.if(condition: state.cat_preview, child: ui.box(width: Size.fill, height: Size.fixed(300.0), border_width: 0.0,
+            child: ui_content.photo_preview(title: "图片大图", image: catalog_picture(state.cat_photo), close: Event.catalog_preview))),
+        controls.card(children: [
+            controls.heading(label: "评分"),
+            ui_content.rating(value: state.cat_rating, first: catalog_rate(1), second: catalog_rate(2),
+                third: catalog_rate(3), fourth: catalog_rate(4), fifth: catalog_rate(5))
+        ]),
+        controls.card(children: [
+            controls.heading(label: "富文本与代码"),
+            ui_inline.flow(runs: [ui_inline.body("文件 "), ui_inline.strong("gallery.tz"), ui_inline.body(" 使用 "), ui_inline.keyword("std.controls")], gap: 3.0),
+            ui_text.markdown_block(kind: 4, body: "import std.controls"),
+            ui_text.expandable(preview: "组件的视觉和行为共用一套实现。", full: "组件的视觉和行为共用一套实现。窗口大小改变后，应保留输入、选区和路由状态。",
+                expanded: state.cat_expand, toggle: Event.catalog_expand)
+        ])
+    ])
+}
+
+pure fn catalog_data(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 12.0, children: [
+        catalog_resources(state),
+        orbit_menu_and_list(state, ui.for(each: "item", index: "item_idx", key: item, items: state.orb_items, gap: 0.0,
+            child: ui_orbit_data.list_row(title: catalog_resource_name(item), detail: catalog_resource_status(item)))),
+        controls.card(children: [
+            controls.heading(label: "项目目录"),
+            ui_tree.table(title: "目录 / 文件", detail: "大小",
+                rows: ui.for(each: "entry", index: "tree_i", key: entry.id, items: state.cat_tree_visible, gap: 2.0,
+                    child: ui_tree.table_row(
+                        name: ui_tree.row(label: entry.label, depth: entry.depth, branch: entry.branch,
+                            expanded: entry.expanded, selected: state.cat_asset == entry.id, action: catalog_asset(entry.id)),
+                        detail: controls.data_cell(label: entry.detail)))),
+            controls.divider(),
+            ui_tree.milestone(when: "10:10", title: "建立项目", detail: "准备资源目录", last: false),
+            ui_tree.milestone(when: "10:25", title: "导入素材", detail: "加入图标和封面", last: true)
+        ])
+    ])
+}
+
+pure fn catalog_media() -> View {
+    return ui.column(width: Size.fill, gap: 12.0, children: [
+        controls.card(children: [
+            controls.heading(label: "音乐播放器"),
+            ui.row(width: Size.fill, align: Align.center, gap: 12.0, children: [
+                ui.image(source: "player_vinyl", width: Size.fixed(58.0), height: Size.fixed(58.0), fit: "contain"),
+                ui.column(width: Size.fill, gap: 2.0, children: [
+                    controls.body(label: "微光序曲"),
+                    controls.muted_wrap(label: "钢琴合成曲 · TZ Studio")
+                ])
+            ]),
+            controls.primary(label: "打开音乐播放器", action: catalog_open_media(1))
+        ]),
+        controls.card(children: [
+            controls.heading(label: "视频播放器"),
+            controls.body(label: "暮色山谷"),
+            controls.muted_wrap(label: "原稿样片 · 在 TZ 原生视频窗口播放"),
+            controls.secondary(label: "打开视频播放器", action: catalog_open_media(2))
+        ])
+    ])
+}
+
+
+pure fn orbit_items(group: i64, limit: i64) -> List<i64> {
+    let rows = list<i64>()
+    var i = 0
+    while i < 16 && list.len(rows) < limit {
+        if group == 0 || (group == 1 && i % 3 != 0) || (group == 2 && i % 3 == 0) {
+            if list.push(rows, i) == false { return rows }
+        }
+        i = i + 1
+    }
+    return rows
+}
+
+pure fn orbit_total(group: i64) -> i64 {
+    if group == 1 { return 10 }
+    if group == 2 { return 6 }
+    return 16
+}
+
+pure fn orbit_contains(hay: string, key: string) -> bool {
+    let length = text.len(key)
+    let cap = text.len(hay)
+    var i = 0
+    while i + length <= cap {
+        var test = 0
+        while test < length {
+            if text.byte(hay, i + test) != text.byte(key, test) { break }
+            test = test + 1
+        }
+        if test == length { return true }
+        i = i + 1
+    }
+    return false
+}
+pure fn orbit_search_group(value: string, prior: i64) -> i64 {
+    if value == "" { return prior }
+    if orbit_contains("日期 时间 日历 聊天", value) { return 0 }
+    if orbit_contains("输入 密码 搜索 表单 复选 单选 标签 下拉 滑块", value) { return 1 }
+    if orbit_contains("项目资源 表格 树形 菜单 加载更多 分页", value) { return 2 }
+    if orbit_contains("图片 轮播 评分 Markdown 代码", value) { return 3 }
+    if orbit_contains("音视频 音乐 视频 播放器", value) { return 4 }
+    if orbit_contains("概览 按钮 项目 偏好 数据卡", value) { return 5 }
+    if orbit_contains("布局 窗口 导航 侧栏 分隔线 滚动 调色板", value) { return 6 }
+    if orbit_contains("反馈 询问 弹层 提示 加载 通知 文件 上传 下载", value) { return 7 }
+    return -1
+}
+
+pure fn orbit_notice_text(value: i64) -> string {
+    if value == 1 { return "正在同步" }
+    if value == 2 { return "同步失败，请重试" }
+    if value == 3 { return "新建 · 操作提示" }
+    if value == 4 { return "编辑 · 操作提示" }
+    if value == 5 { return "分享 · 操作提示" }
+    if value == 6 { return "删除 · 操作提示" }
+    if value == 7 { return "取消 · 操作提示" }
+    return "✓  保存成功"
+}
+
+pure fn orbit_city_label(index: i64) -> string {
+    if index == 0 { return "北京" }
+    if index == 1 { return "上海" }
+    if index == 2 { return "深圳" }
+    if index == 3 { return "杭州" }
+    return "成都"
+}
+
+pure fn orbit_validate_values(mail: string, city: string) -> string {
+    if orbit_contains(mail, "@") == false || orbit_contains(mail, ".") == false || orbit_contains(mail, " ") {
+        return "请输入有效邮箱"
+    }
+    return ui_feedback.required_error(city, "请填写城市")
+}
+
+pure fn orbit_hex_digit(n: i64) -> string {
+    return text.substr("0123456789ABCDEF", n, n + 1)
+}
+pure fn orbit_hex_label(color: i64) -> string {
+    let a = text.concat(text.concat("#", orbit_hex_digit((color >> 20) & 15)), orbit_hex_digit((color >> 16) & 15))
+    let b = text.concat(orbit_hex_digit((color >> 12) & 15), orbit_hex_digit((color >> 8) & 15))
+    let c = text.concat(orbit_hex_digit((color >> 4) & 15), orbit_hex_digit(color & 15))
+    return text.concat(text.concat(a,b),c)
+}
+
+pure fn orbit_overview(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 20.0, children: [
+        ui_orbit.pair(compact: state.compact || state.medium,
+            left: ui_orbit_overview.metric(month: state.orb_period, trend: state.orb_trend, action: Event.orbit_period),
+            right: ui_orbit_overview.project(selected: state.orb_project, action: Event.orbit_project)),
+        ui_orbit.pair(compact: state.compact || state.medium,
+            left: ui_orbit_overview.buttons(busy: state.orb_saving > 0, create: orbit_notice(3), edit: orbit_notice(4),
+                export: orbit_notice(5), remove: orbit_notice(6), save: Event.orbit_save, cancel: orbit_notice(7)),
+            right: ui_orbit_overview.settings(dark: state.dark != 0, trend: state.orb_trend, tips: state.orb_tips,
+                toggle_dark: Event.orbit_dark, toggle_trend: Event.orbit_trend, toggle_tips: Event.orbit_tips))
+    ])
+}
+
+pure fn orbit_palette(state: State) -> View {
+    return ui_orbit_showcase.palette(first_row: [
+        ui_orbit_showcase.swatch(color: ui.rgb(89,85,237), selected: state.accent == 5854701, action: orbit_color(5854701)),
+        ui_orbit_showcase.swatch(color: ui.rgb(121,68,204), selected: state.accent == 7947468, action: orbit_color(7947468)),
+        ui_orbit_showcase.swatch(color: ui.rgb(184,55,146), selected: state.accent == 12072850, action: orbit_color(12072850)),
+        ui_orbit_showcase.swatch(color: ui.rgb(205,54,89), selected: state.accent == 13448793, action: orbit_color(13448793)),
+        ui_orbit_showcase.swatch(color: ui.rgb(207,84,50), selected: state.accent == 13587506, action: orbit_color(13587506)),
+        ui_orbit_showcase.swatch(color: ui.rgb(156,104,19), selected: state.accent == 10250259, action: orbit_color(10250259))
+    ], second_row: [
+        ui_orbit_showcase.swatch(color: ui.rgb(36,85,187), selected: state.accent == 2381243, action: orbit_color(2381243)),
+        ui_orbit_showcase.swatch(color: ui.rgb(4,123,164), selected: state.accent == 293796, action: orbit_color(293796)),
+        ui_orbit_showcase.swatch(color: ui.rgb(8,127,118), selected: state.accent == 556918, action: orbit_color(556918)),
+        ui_orbit_showcase.swatch(color: ui.rgb(37,114,59), selected: state.accent == 2454075, action: orbit_color(2454075)),
+        ui_orbit_showcase.swatch(color: ui.rgb(71,85,105), selected: state.accent == 4674921, action: orbit_color(4674921)),
+        ui_orbit_showcase.swatch(color: ui.rgb(36,35,56), selected: state.accent == 2368312, action: orbit_color(2368312))
+    ], value: state.orb_hex, changed: Event.orbit_hex, commit: Event.orbit_apply_color)
+}
+
+pure fn orbit_forms_page(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 20.0, children: [
+        ui_orbit.section(title: "单行输入框 · 密码框 · 搜索框", english: "Input / Password / Search",
+            content: ui_orbit.card(children: [
+                ui_orbit_forms.input(hint: "项目名称", value: state.cat_title, changed: Event.catalog_title, submit: Event.catalog_validate, password: false),
+                ui_orbit_forms.password(value: state.cat_password, shown: state.orb_pw_shown, changed: Event.catalog_password, toggle: Event.orbit_pw),
+                ui_orbit_forms.input(hint: "搜索下方标签", value: state.orb_search, changed: Event.orbit_search, submit: Event.noop, password: false),
+                ui.row(width: Size.fill, gap: 5.0, wrap: true, children: [
+                    ui.if(condition: orbit_contains("布局", state.orb_search), child: ui_orbit_forms.tag("布局")),
+                    ui.if(condition: orbit_contains("图标", state.orb_search), child: ui_orbit_forms.tag("图标")),
+                    ui.if(condition: orbit_contains("文档", state.orb_search), child: ui_orbit_forms.tag("文档")),
+                    ui.if(condition: orbit_contains("媒体", state.orb_search), child: ui_orbit_forms.tag("媒体"))
+                ])
+            ])),
+        ui_orbit.section(title: "多行输入框 · 数字输入框 · 步进器", english: "Textarea / Number / Stepper",
+            content: ui_orbit.card(children: [
+                ui_orbit_forms.area(value: state.orb_desc, changed: Event.orbit_desc),
+                ui_orbit_forms.counter(count: state.orb_desc_count),
+                ui_orbit_forms.stepper(value: state.orb_qty_draft, changed: Event.orbit_qty, decrease: Event.orbit_qty_down, increase: Event.orbit_qty_up)
+            ])),
+        ui_orbit.section(title: "单选框 · 复选框 · 分段选择器", english: "Radio / Checkbox / Segmented",
+            content: ui_orbit.card(children: [
+                ui.row(width: Size.fill, gap: 6.0, children: [
+                    ui_orbit_forms.choice(label: "默认", checked: state.orb_option == 0, radio: true, action: orbit_option(0)),
+                    ui_orbit_forms.choice(label: "紧凑", checked: state.orb_option == 1, radio: true, action: orbit_option(1)),
+                    ui_orbit_forms.choice(label: "宽松", checked: state.orb_option == 2, radio: true, action: orbit_option(2))
+                ]),
+                ui_orbit_forms.choice(label: "显示辅助说明", checked: state.orb_check, radio: false, action: Event.orbit_check),
+                ui_orbit_forms.segments(options: [
+                    ui_orbit_forms.segment(label: "个人", selected: state.orb_segment == 0, action: orbit_segment(0)),
+                    ui_orbit_forms.segment(label: "小组", selected: state.orb_segment == 1, action: orbit_segment(1)),
+                    ui_orbit_forms.segment(label: "全部", selected: state.orb_segment == 2, action: orbit_segment(2))
+                ]),
+                ui.if(condition: state.orb_check, child: ui_orbit.muted(label: "复选独立，单选和分段各自只选择一项。"))
+            ])),
+        ui_orbit.section(title: "下拉选择 · 多选框 · 可移除标签", english: "Select / Multi-select / Chip",
+            content: ui_orbit.card(children: [
+                ui_orbit_forms.picker(label: orbit_mode_label(state.orb_mode), action: Event.orbit_drop),
+                ui.if(condition: state.orb_drop, child: ui.column(width: Size.fill, gap: 3.0, children: [
+                    ui_orbit.ghost(label: "默认显示", action: orbit_mode(0)),
+                    ui_orbit.ghost(label: "仅已发布", action: orbit_mode(1)),
+                    ui_orbit.ghost(label: "仅草稿", action: orbit_mode(2))
+                ])),
+                ui.row(width: Size.fill, gap: 6.0, children: [
+                    ui_orbit_forms.choice(label: "Windows", checked: ui_select.selected(state.cat_platforms, 0), radio: false, action: catalog_platform(0)),
+                    ui_orbit_forms.choice(label: "Linux", checked: ui_select.selected(state.cat_platforms, 1), radio: false, action: catalog_platform(1)),
+                    ui_orbit_forms.choice(label: "Android", checked: ui_select.selected(state.cat_platforms, 2), radio: false, action: catalog_platform(2))
+                ]),
+                ui.row(width: Size.fill, gap: 5.0, wrap: true, children: [
+                    ui.if(condition: ui_select.selected(state.cat_platforms, 0), child: ui_orbit_forms.chip(label: "Windows", action: catalog_platform(0))),
+                    ui.if(condition: ui_select.selected(state.cat_platforms, 1), child: ui_orbit_forms.chip(label: "Linux", action: catalog_platform(1))),
+                    ui.if(condition: ui_select.selected(state.cat_platforms, 2), child: ui_orbit_forms.chip(label: "Android", action: catalog_platform(2)))
+                ])
+            ])),
+        ui_orbit.section(title: "滑块 · 范围滑块", english: "Slider / Range",
+            content: ui_orbit.card(children: [
+                ui_orbit_forms.range_row(label: "不透明度", value: text.concat(text.from_i64(state.orb_level), "%")),
+                ui_orbit_forms.slider(value: state.orb_level, offset: state.orb_level_x, changed: orbit_level(state.orb_level)),
+                ui_orbit_forms.opacity_sample(state.orb_alpha),
+                ui_orbit_forms.range_row(label: "保留区间", value: text.concat(text.concat(text.from_i64(state.cat_low), " – "), text.from_i64(state.cat_high))),
+                ui_orbit_forms.range_slider(low: state.cat_low, high: state.cat_high, low_x: state.cat_low_x, high_x: state.cat_high_x,
+                    low_changed: catalog_low(state.cat_low), high_changed: catalog_high(state.cat_high))
+            ])),
+        orbit_date_section(state),
+        ui_orbit.section(title: "表单验证 · 必填标记 · 自动补全", english: "Form / Autocomplete",
+            content: ui_orbit.card(children: [
+                ui_orbit_forms.required("邮箱"),
+                ui_orbit_forms.input(hint: "name@example.com", value: state.orb_mail, changed: Event.orbit_mail, submit: Event.orbit_validate, password: false),
+                ui_orbit_forms.required("城市"),
+                ui_orbit_forms.input(hint: "输入或选择城市", value: state.orb_city, changed: Event.orbit_city, submit: Event.orbit_validate, password: false),
+                ui.if(condition: state.orb_city_open && orbit_contains("北京", state.orb_city), child: ui_feedback.suggestion(label: "北京", select: orbit_city_pick(0))),
+                ui.if(condition: state.orb_city_open && orbit_contains("上海", state.orb_city), child: ui_feedback.suggestion(label: "上海", select: orbit_city_pick(1))),
+                ui.if(condition: state.orb_city_open && orbit_contains("深圳", state.orb_city), child: ui_feedback.suggestion(label: "深圳", select: orbit_city_pick(2))),
+                ui.if(condition: state.orb_city_open && orbit_contains("杭州", state.orb_city), child: ui_feedback.suggestion(label: "杭州", select: orbit_city_pick(3))),
+                ui.if(condition: state.orb_city_open && orbit_contains("成都", state.orb_city), child: ui_feedback.suggestion(label: "成都", select: orbit_city_pick(4))),
+                ui.if(condition: state.orb_form_error != "", child: ui.text(value: state.orb_form_error, width: Size.fill,
+                    style: TextStyle { size: 12.0, color: ui.rgb(224,71,84) })),
+                ui.if(condition: state.orb_form_ok, child: ui_feedback.status(label: "✓ 验证通过", tone: 1)),
+                ui_orbit.primary(label: "提交验证", action: Event.orbit_validate)
+            ]))
+    ])
+}
+
+pure fn orbit_mode_label(value: i64) -> string {
+    if value == 1 { return "仅已发布" }
+    if value == 2 { return "仅草稿" }
+    return "默认显示"
+}
+
+pure fn orbit_date_section(state: State) -> View {
+    return ui_orbit.section(title: "日期 · 时间 · 日期范围选择器", english: "Date / Time / Range",
+        content: ui_orbit.card(children: [
+            ui_orbit.muted(label: "开始日期与时间"),
+            ui_orbit_forms.date_row(start: ui_orbit_forms.picker(label: catalog_date_text(state.cat_start), action: Event.orbit_calendar),
+                clock: controls.compact_step_bar(label: controls.clock_label(state.cat_time), left: "−", right: "+",
+                    left_enabled: true, right_enabled: true, left_action: catalog_time(0), right_action: catalog_time(1))),
+            ui_orbit.muted(label: "结束日期"),
+            ui_orbit_forms.picker(label: catalog_date_text(state.cat_end), action: Event.orbit_calendar),
+            ui_orbit.muted(label: catalog_summary(start: state.cat_start, end: state.cat_end, awaiting: state.cat_awaiting)),
+            ui.if(condition: state.orb_calendar, child: catalog_date(state))
+        ]))
+}
+
+pure fn orbit_list_label(state: State) -> string {
+    if state.orb_limit >= orbit_total(state.orb_group) { return "已全部加载" }
+    return text.concat(text.concat("加载更多 · ", text.from_i64(state.orb_limit)),
+        text.concat(" / ", text.from_i64(orbit_total(state.orb_group))))
+}
+
+pure fn orbit_menu_and_list(state: State, rows: View) -> View {
+    return ui.column(width: Size.fill, gap: 20.0, children: [
+        ui_orbit.section(title: "菜单", english: "Menu", content:
+            ui_orbit_data.menu(selected: state.orb_group, all: orbit_group(0), published: orbit_group(1), draft: orbit_group(2))),
+        ui_orbit.section(title: "列表 · 加载更多", english: "List / Load more", content:
+            ui_orbit_data.load_more(rows: rows, caption: orbit_list_label(state), pending: state.orb_loading > 0,
+                done: state.orb_limit >= orbit_total(state.orb_group), load: Event.orbit_more))
+    ])
+}
+
+pure fn orbit_nav_label(value: i64) -> string {
+    if value == 1 { return "项目空间" }
+    if value == 2 { return "偏好设置" }
+    return "控制台"
+}
+pure fn orbit_tab_body(side: i64, tab: i64) -> string {
+    if side == 1 {
+        if tab == 1 { return "本周导入 12 个新资源，2 项等候审核。" }
+        return "管理共享资源与最近打开的文档。"
+    }
+    if tab == 1 { return "展示项目的活动记录和更新。" }
+    return "查看项目概况、状态和最近任务。"
+}
+pure fn orbit_scroll_row(label: string) -> View {
+    return ui.column(width: Size.fill, height: Size.fixed(36.0), children: [
+        ui_orbit.muted(label: label),
+        ui_orbit.rule()
+    ])
+}
+
+pure fn orbit_layout_page(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 20.0, children: [
+        ui_orbit.section(title: "文本 · 富文本 · 链接 · 选择 · 展开", english: "Text / Rich text", content: ui_orbit.card(children: [
+            ui_orbit.heading(label: "设计系统说明"),
+            ui_inline.flow(runs: [ui_inline.body("分层组织 "), ui_inline.strong("设计变量"), ui_inline.body(" 和 "), ui_inline.keyword("基础组件")], gap: 4.0),
+            ui_text.link(label: "打开组件说明", open: orbit_overlay(2)),
+            ui.input(value: "这段文字可以选择并复制", read_only: true, width: Size.fill, height: Size.fixed(36.0), radius: 10.0),
+            ui_text.expandable(preview: "Orbit · 设计才刚开始。", full: "Orbit · 设计才刚开始。先明确布局层级，再对齐色彩、密度与状态。",
+                expanded: state.cat_expand, toggle: Event.catalog_expand)
+        ])),
+        ui_orbit.section(title: "分隔线 · 间距 · 布局", english: "Row / Column / Stack / Grid / Flex", content: ui_orbit.card(children: [
+            ui_orbit.heading(label: "弹性布局"),
+            ui_orbit.rule(),
+            ui_layout.grid(gap: 8.0, cells: [
+                ui_layout.grid_cell(width: 86.0, height: 45.0, content: ui_feedback.status(label: "Row", tone: 0)),
+                ui_layout.grid_cell(width: 86.0, height: 45.0, content: ui_feedback.status(label: "Column", tone: 0)),
+                ui_layout.grid_cell(width: 86.0, height: 45.0, content: ui_feedback.status(label: "Stack", tone: 0)),
+                ui_layout.grid_cell(width: 86.0, height: 45.0, content: ui_feedback.status(label: "Grid", tone: 0)),
+                ui_layout.grid_cell(width: 86.0, height: 45.0, content: ui_feedback.status(label: "Flex", tone: 0))
+            ])
+        ])),
+        ui_orbit.section(title: "顶部导航 · 底部导航 · 面包屑", english: "Navigation / Breadcrumb", content: ui_orbit.card(children: [
+            ui.row(width: Size.fill, gap: 7.0, align: Align.center, children: [
+                ui.box(width: Size.fixed(70.0), border_width: 0.0, child: ui_orbit.outline(label: "‹ 返回", action: orbit_nav(0))),
+                ui_orbit.heading(label: orbit_nav_label(state.orb_nav)),
+                ui.box(width: Size.fixed(42.0), border_width: 0.0, child: ui_orbit.ghost(label: "•••", action: orbit_overlay(3)))
+            ]),
+            ui_overlay.breadcrumb(parents: [ui_overlay.crumb_link(label: "首页", action: orbit_nav(0))], current: orbit_nav_label(state.orb_nav)),
+            ui_orbit_forms.segments(options: [
+                ui_orbit_forms.segment(label: "控制台", selected: state.orb_nav == 0, action: orbit_nav(0)),
+                ui_orbit_forms.segment(label: "项目", selected: state.orb_nav == 1, action: orbit_nav(1)),
+                ui_orbit_forms.segment(label: "设置", selected: state.orb_nav == 2, action: orbit_nav(2))
+            ])
+        ])),
+        ui_orbit.section(title: "侧边栏 · 标签页", english: "Sidebar / Tabs", content: ui_orbit.card(children: [
+            ui.row(width: Size.fill, gap: 10.0, children: [
+                ui.column(width: Size.fixed(74.0), gap: 5.0, children: [
+                    ui_orbit.soft(label: "项目", action: orbit_side(0)),
+                    ui_orbit.ghost(label: "资源", action: orbit_side(1))
+                ]),
+                ui.column(width: Size.fill, gap: 8.0, children: [
+                    ui_tabs.bar(items: [ui_tabs.item(label: "概况", selected: state.orb_top == 0, action: orbit_top(0)),
+                                        ui_tabs.item(label: "活动", selected: state.orb_top == 1, action: orbit_top(1))]),
+                    ui_orbit.muted(label: orbit_tab_body(state.orb_side, state.orb_top))
+                ])
+            ])
+        ])),
+        ui_orbit.section(title: "滚动容器 · 横向滚动", english: "Scroll", content: ui_orbit.card(children: [
+            ui.scroll(width: Size.fill, height: Size.fixed(110.0), axis: "vertical", child:
+                ui.column(width: Size.fill, children: [orbit_scroll_row("导航栏"),orbit_scroll_row("图标集"),orbit_scroll_row("音频面板"),orbit_scroll_row("文件上传"),orbit_scroll_row("数据图表")])),
+            ui.scroll(width: Size.fill, height: Size.fixed(42.0), axis: "horizontal", child:
+                ui.row(width: Size.fixed(520.0), gap: 8.0, children: [
+                    ui_orbit_forms.tag("导航栏"), ui_orbit_forms.tag("音频面板"), ui_orbit_forms.tag("文件上传"),
+                    ui_orbit_forms.tag("图标集"), ui_orbit_forms.tag("输入框"), ui_orbit_forms.tag("播放队列"),
+                    ui_orbit_forms.tag("调色板"), ui_orbit_forms.tag("消息列表")
+                ])),
+            ui.if(condition: state.orb_refresh == 0, child: ui_orbit.soft(label: "刷新", action: Event.orbit_refresh)),
+            ui.if(condition: state.orb_refresh != 0, child: ui_orbit.disabled(label: "正在刷新…"))
+        ])),
+        orbit_palette(state),
+        ui_orbit_showcase.program_window(mode: state.orb_window, text: state.orb_window_text, changed: Event.orbit_window_text,
+            minimize: orbit_window(1), maximize: orbit_window(2), close: orbit_window(3), restore: orbit_window(0))
+    ])
+}
+
+pure fn orbit_feedback_page(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 20.0, children: [
+        ui_orbit.section(title: "加载特效", english: "Loading",
+            content: ui_orbit_feedback.loading(active: state.orb_demo_loading, phase: state.orb_phase, action: Event.orbit_save)),
+        ui_orbit.section(title: "轻提示", english: "Toast",
+            content: ui_orbit_feedback.feedback_choices(success: orbit_notice(0), sync: orbit_notice(1), failure: orbit_notice(2))),
+        ui_orbit.section(title: "询问框", english: "Confirm", content: ui_orbit.card(children: [
+            ui_orbit.heading(label: "聊天记录"),
+            ui_orbit.muted(label: "确认后清空下方对话"),
+            ui_orbit.danger(label: "清空记录", action: orbit_overlay(1))
+        ])),
+        ui_orbit.section(title: "弹窗 · 抽屉 · 底部面板", english: "Overlay / Drawer / Sheet", content: ui_orbit.card(children: [
+            ui.row(width: Size.fill, gap: 5.0, children: [
+                ui_orbit.outline(label: "打开弹窗", action: orbit_overlay(2)),
+                ui_orbit.outline(label: "打开抽屉", action: orbit_overlay(3)),
+                ui_orbit.soft(label: "底部面板", action: orbit_overlay(4))
+            ]),
+            ui.box(width: Size.fill, height: Size.fixed(41.0), context_event: Event.orbit_point, border_width: 1.0, radius: 8.0,
+                border: ui.rgb(r: 226,g: 230,b: 238,dark: ui.rgb(43,50,66)), padding: ui.insets_lr(10.0, 3.0),
+                child: ui_orbit.muted(label: "也可右键这里打开菜单"))
+        ])),
+        ui_orbit.section(title: "进度条 · 环形进度 · 通知", english: "Progress / Notification", content: ui_orbit.card(children: [
+            ui_orbit.heading(label: "处理进度"),
+            controls.progress(value: state.orb_level, maximum: 100),
+            ui_feedback.ring_progress(value: state.orb_level, label: "完成率"),
+            ui_feedback.notification(label: "可以在表单页拖动滑块观察进度变化", dismiss: orbit_notice(0))
+        ])),
+        ui_orbit.section(title: "空状态 · 错误状态", english: "Empty / Error", content: ui_orbit.card(children: [
+            controls.empty(title: "还没有文件", detail: "选择本地文件后可在文件页查看。"),
+            ui_orbit.primary(label: "选择文件", action: Event.go_transfers),
+            ui_feedback.alert(title: "操作失败", detail: "请检查文件是否仍在原位置。", tone: 2, dismiss: orbit_notice(2))
+        ])),
+        ui_orbit.section(title: "文件上传 · 拖拽 · 文件选择", english: "Upload / Dropzone", content: ui_orbit.card(children: [
+            ui_orbit.muted(label: "文件页保留原生文件选择和拖放；演示进度不是实际网络上传。"),
+            ui_orbit.outline(label: "打开文件页", action: Event.go_transfers)
+        ]))
+    ])
+}
+
+pure fn orbit_overlay_content(title: string) -> View {
+    return ui.column(width: Size.fill, gap: 14.0, children: [
+        ui_orbit.heading(label: title), ui_orbit.muted(label: "这是原生展示层，可关闭并回到当前组件。"),
+        ui_orbit.primary(label: "关闭", action: orbit_overlay(0))
+    ])
+}
+
+pure fn orbit_layers(state: State, fallback: View) -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        ui.if(condition: state.orb_window == 2, child: ui_orbit_showcase.maximized(text: state.orb_window_text,
+            changed: Event.orbit_window_text, minimize: orbit_window(1), maximize: orbit_window(0), close: orbit_window(3))),
+        ui.if(condition: state.orb_window != 2 && state.orb_overlay == 0, child: fallback),
+        ui.if(condition: state.orb_overlay == 1, child: ui_orbit_feedback.confirm_modal(question: "清空聊天记录？",
+            detail: "本页的所有消息将被移除，清空后无法撤销。", accept_label: "确认清空", accept: Event.orbit_clear, cancel: orbit_overlay(0), hold: Event.noop)),
+        ui.if(condition: state.orb_overlay == 2, child: ui_overlay.dialog(width: Size.fixed(300.0), height: Size.fixed(170.0),
+            content: orbit_overlay_content("组件说明"), close: orbit_overlay(0), hold: Event.noop)),
+        ui.if(condition: state.orb_overlay == 3, child: ui_overlay.drawer(width: Size.fixed(280.0),
+            content: orbit_overlay_content("快捷导航"), close: orbit_overlay(0), hold: Event.noop)),
+        ui.if(condition: state.orb_overlay == 4, child: ui_overlay.bottom_sheet(height: Size.fixed(175.0),
+            content: orbit_overlay_content("底部面板"), close: orbit_overlay(0), hold: Event.noop)),
+        ui.if(condition: state.orb_overlay == 5, child: ui_overlay.anchored_menu(width: Size.fixed(168.0), height: Size.fixed(116.0),
+            x: state.orb_point_x, y: state.orb_point_y,
+            entries: [ui_orbit.ghost(label: "查看说明", action: orbit_overlay(2)),
+                ui_orbit.ghost(label: "关闭菜单", action: orbit_overlay(0))], close: orbit_overlay(0), hold: Event.noop))
+    ])
+}
+
+pure fn catalog_conversation(state: State, history: View) -> View {
+    return ui_orbit_chat.card(history: ui.column(width: Size.fill, gap: 6.0, children: [
+        ui.if(condition: state.orbit_chat_cleared == false, child: ui.column(width: Size.fill, gap: 6.0, children: [
+            ui_orbit_chat.incoming("新版播放器可以试用了吗？"),
+            ui_orbit_chat.outgoing("可以了，试试顶部的音乐样例。"),
+            ui_orbit_chat.incoming("好，我也试试本地视频。")
+        ])),
+        history
+    ]), composer: ui_orbit_chat.composer(value: state.cat_note, changed: Event.catalog_note, send: Event.catalog_send))
+}
+
+pure fn catalog(state: State) -> View {
+    return ui.column(width: Size.fill, gap: 18.0, children: [
+        ui_orbit.card(children: [
+            ui_orbit.heading(label: "TZ UI · 组件库"),
+            ui_orbit.muted(label: "参考稿的控件、布局与交互。"),
+            ui_orbit_forms.input(hint: "查找组件…", value: state.orb_query, changed: Event.orbit_query, submit: Event.noop, password: false),
+            ui_tabs.bar(items: [
+                ui_tabs.item(label: "日期聊天", selected: state.cat_section == 0, action: catalog_section(0)),
+                ui_tabs.item(label: "表单选择", selected: state.cat_section == 1, action: catalog_section(1)),
+                ui_tabs.item(label: "表格树形", selected: state.cat_section == 2, action: catalog_section(2)),
+                ui_tabs.item(label: "图片文本", selected: state.cat_section == 3, action: catalog_section(3))
+            ]),
+            ui_tabs.bar(items: [
+                ui_tabs.item(label: "音视频", selected: state.cat_section == 4, action: catalog_section(4)),
+                ui_tabs.item(label: "视觉总览", selected: state.cat_section == 5, action: catalog_section(5)),
+                ui_tabs.item(label: "布局窗口", selected: state.cat_section == 6, action: catalog_section(6)),
+                ui_tabs.item(label: "反馈文件", selected: state.cat_section == 7, action: catalog_section(7))
+            ])
+        ]),
+        ui.if(condition: state.cat_section == 0, child: ui.column(width: Size.fill, gap: 20.0, children: [
+            orbit_date_section(state),
+            catalog_conversation(state, ui.for(each: "message", index: "mid", key: mid, items: state.cat_messages, gap: 6.0,
+                child: ui_orbit_chat.outgoing(message)))
+        ])),
+        ui.if(condition: state.cat_section == 1, child: orbit_forms_page(state)),
+        ui.if(condition: state.cat_section == 2, child: catalog_data(state)),
+        ui.if(condition: state.cat_section == 3, child: catalog_contents(state)),
+        ui.if(condition: state.cat_section == 4, child: catalog_media()),
+        ui.if(condition: state.cat_section == 5, child: orbit_overview(state)),
+        ui.if(condition: state.cat_section == 6, child: orbit_layout_page(state)),
+        ui.if(condition: state.cat_section == 7, child: orbit_feedback_page(state)),
+        ui.if(condition: state.cat_section < 0, child: ui_orbit.card(children: [
+            ui_orbit.heading(label: "没有匹配的组件"), ui_orbit.muted(label: "试试「日期」「表单」「图片」「窗口」或「反馈」。")
+        ]))
+    ])
+}
+
+
+pure fn view(state: State) -> View {
+    return controls.edge_canvas(content: ui.stack(width: Size.fill,height: Size.fill,children: [controls.exclusive(open: state.popup >= 4 || state.orb_overlay > 0 || (state.route_current == ROUTE_CATALOG && state.orb_window == 2),
+        content: controls.plain_edge_navigation(compact: state.compact, medium: state.medium, entries: [
+            controls.plain_nav_link(dense: state.compact || state.medium, label: "清单", asset: "list", active: state.route_current == ROUTE_TASKS, action: Event.go_tasks),
+            controls.plain_nav_link(dense: state.compact || state.medium, label: "已完成", asset: "done", active: state.route_current == ROUTE_COMPLETED, action: Event.go_completed),
+            controls.plain_nav_link(dense: state.compact || state.medium, label: "组件", asset: "files", active: (state.route_current == ROUTE_TRANSFERS || state.route_current == ROUTE_PREFERENCES), action: Event.go_transfers),
+            controls.plain_nav_link(dense: state.compact || state.medium, label: "外观", asset: "style", active: state.route_current == ROUTE_APPEARANCE, action: Event.go_appearance)
+        ], header: header(state),
+            content: ui.column(width: Size.fill, children: [
+                ui.if(condition: (state.route_current == ROUTE_TRANSFERS || state.route_current == ROUTE_PREFERENCES), child: components(state: state, rows:
+                    ui.for(each: "file", index: "idx", key: file.id, items: state.rows, gap: 0.0,
+                        child: ui.if(condition: row_visible(state,idx),
+                            child: file_row(s: state,f: idx,clock: state.clock,compact: state.compact,motion: state.motion,
+                                change: toggle(file.id),discard: remove(file.id)))))),
+                ui.if(condition: state.route_current == ROUTE_CATALOG, child: catalog(state)),
+                ui.if(condition: state.route_current != ROUTE_TRANSFERS && state.route_current != ROUTE_PREFERENCES && state.route_current != ROUTE_CATALOG, child: stage(state: state, card: notes(state: state,
+                    checklist: ui.for(each: "task", index: "i", key: i, items: state.tasks, gap: 1.0,
+                        child: ui.if(condition: state.route_current != ROUTE_COMPLETED || (state.checked & (1 << i)) != 0,
+                            child: controls.checkbox(label: task, checked: (state.checked & (1 << i)) != 0, action: finish(i)))))))
+            ]),
+            overlay: ui.stack(width: Size.fill, height: Size.fill, children: [
+                ui.if(condition: (state.route_current == ROUTE_TRANSFERS || state.route_current == ROUTE_PREFERENCES) && state.popup == 0, child: ui.column(width: Size.fill, children: [
+                    blank(height: Size.fixed(110.0)),
+                    ui.row(width: Size.fill, justify: Justify.end, children: [
+                        ui.stack(width: Size.fixed(100.0), height: Size.fixed(28.0), children: [
+                            controls.tooltip(id: "info", label: "进度说明"), controls.tooltip(id: "more", label: "更多操作")
+                        ])
+                    ])
+                ])),
+                controls.celebration_at_action(trigger: state.burst),
+                ui.if(condition: state.popup == 2, child: ui.column(width: Size.fill, children: [
+                    blank(height: Size.fixed(110.0)),
+                    ui.row(width: Size.fill, justify: Justify.end, padding: ui.insets_lr(0.0, 14.0), children: [
+                        controls.info_tip(title: "总进度怎么算？", label: "按文件大小加权。大文件占比更高，暂停和失败的文件保留当前进度。这里只模拟上传。", close: Event.close)
+                    ])
+                ])),
+                ui.row(width: Size.fill, justify: Justify.end, padding: ui.insets_all(8.0), children: [
+                    ui.column(width: Size.fixed(228.0), margin: ui.insets_all(4.0), children: [
+                        ui.if(condition: state.popup == 1, child: controls.menu(close: Event.close, entries: [
+                            controls.menu_item(label: "全部状态", selected: state.filter == 0, action: filter(0)),
+                            controls.menu_item(label: "上传中", selected: state.filter == 1, action: filter(1)),
+                            controls.menu_item(label: "已暂停", selected: state.filter == 2, action: filter(2)),
+                            controls.menu_item(label: "已完成", selected: state.filter == 3, action: filter(3)),
+                            controls.menu_item(label: "失败", selected: state.filter == 4, action: filter(4))
+                        ])),
+                        ui.if(condition: state.popup == 3, child: controls.menu(close: Event.close, entries: [
+                            controls.secondary(label: "添加示例文件", action: Event.add),
+                            controls.secondary(label: "重试失败项", action: Event.retry),
+                            controls.secondary(label: "查看队列详情", action: popup(5))
+                        ]))
+                    ])
+                ])
+            ])),
+        panel: orbit_layers(state, controls.exclusive(open: state.popup == 4,
+            content: controls.sheet(compact: state.compact, children: [
+                controls.heading(label: "队列详情"),
+                controls.body(label: summary(state)),
+                controls.progress(value: overall(state), maximum: 10000),
+                controls.body(label: stats(state,1)),controls.body(label: stats(state,2)),
+                controls.body(label: stats(state,3)),controls.body(label: stats(state,4)),
+                controls.body(label: state.note),
+                controls.primary(label: "完成", action: Event.close)
+            ]),
+            panel: controls.confirmation(question: "清除已完成的文件记录？", accept_label: "清除", accept: Event.clear_done, cancel: Event.close)))),
+        ui.if(condition: state.ttl > 0 && state.status != "" && state.route_current != ROUTE_CATALOG, child: ui.column(width: Size.fill, height: Size.fill, children: [
+            controls.bottom_notice(label: state.status,compact: state.compact), blank(height: Size.fixed(20.0))
+        ])),
+        ui.if(condition: state.ttl > 0 && state.status != "" && state.route_current == ROUTE_CATALOG, child:
+            ui.column(width: Size.fill, height: Size.fill, align: Align.center, justify: Justify.end, children: [
+                ui_orbit_feedback.toast(message: state.status),
+                ui.if(condition: state.compact, child: blank(height: Size.fixed(82.0))),
+                ui.if(condition: state.compact == false, child: blank(height: Size.fixed(22.0)))
+            ]))
+    ]))
+}
+
+pure fn stats(s: State,k: i64) -> string {
+    let label = status_text(k)
+    let count = total(s,k)
+    return "${label}    ${count}"
+}
+fn extension(name: string) -> string {
+    var i = text.len(name)
+    while i > 0 {
+        i = i - 1
+        if text.byte(name,i) == 46 {
+            let n = text.len(name)-i-1
+            if n > 0 && n <= 4 { return text.to_upper(text.substr(name,i+1,text.len(name))) }
+            return "文件"
+        }
+    }
+    return "文件"
+}
+fn choose_files(source: i64) -> i64 {
+    let cap = 131072
+    let out = mem.alloc(size: cap, flags: 3)
+    if out == 0 {
+        ui.state_set(value: Notice { picking: 0, status: "内存不足", ttl: 16 })
+        return 0
+    }
+    var n = 0
+    if source == 1 { n = ui.pick_files_into(out: out, cap: cap) }
+    else { n = ui.dropped_files_into(out: out, cap: cap) }
+    if n > 0 {
+        let paths = controls.file_paths(data: text.from_address(addr: out,len: n), picker: source == 1)
+        let pending = list<Transfer>()
+        var i = 0
+        while i < list.len(paths) && i < 65 {
+            let path = list.get_or_zero(paths,i)
+            let name = fs.path_base(path: path)
+            var size = -1
+            match fs.size(path: path) {
+                ok(length) => { size = length }
+                err(e) => { size = -1 }
+            }
+            if size >= 0 {
+                let suffix = extension(name)
+                let item = Transfer { id: 0, name: name, ext: suffix, size: size, base: 0, start: 0, phase: 0 }
+                if list.push(pending,item) == false { break }
+            }
+            i = i + 1
+        }
+        if list.len(pending) > 0 {
+            ui.state_set(value: Picked { pending: pending }, event: Event.enqueue)
+        } else { ui.state_set(value: Notice { picking: 0, status: "没有可读取的文件", ttl: 16 }) }
+    } else {
+        if n == 0 { ui.state_set(value: Notice { picking: 0, status: "已取消", ttl: 12 }) }
+        else { ui.state_set(value: Notice { picking: 0, status: "无法添加文件", ttl: 16 }) }
+    }
+    mem.free(addr: out, size: cap)
+    return 0
+}
+
+fn open_player(which: i64) -> i64 {
+    var exe = ""
+    match sys.argv(0) {
+        ok(path) => { exe = path }
+        err(_) => { return 0 }
+    }
+    let dir = fs.path_dir(path: exe)
+    if dir == "" { return 0 }
+    var name = "music_player.exe"
+    if which == 2 { name = "video_player.exe" }
+    let path = fs.path_join(base: dir, name: name)
+    let empty = list<string>()
+    let child = process.spawn_detached(path: path, args: empty, flags: 0)
+    if child == 0 { return 0 }
+    process.close(handle: child)
+    return 1
+}
+
+fn worker(buf: i64) -> i64 {
+    var elapsed = 0
+    loop {
+        var wait = 100
+        if ui.state_get_into(out: buf, cap: sizeof(State)) > 0 {
+            let clock = mem.read_i64_fast(buf + offsetof(State, clock), 8)
+            let working = mem.read_i64_fast(buf + offsetof(State, orb_saving), 8) > 0 ||
+                mem.read_i64_fast(buf + offsetof(State, orb_loading), 8) > 0 ||
+                mem.read_i64_fast(buf + offsetof(State, orb_refresh), 8) > 0
+            if working {
+                let phase = mem.read_i64_fast(buf + offsetof(State, orb_phase), 8)
+                ui.state_set(value: OrbitPulse { orb_phase: phase }, event: Event.orbit_tick)
+            }
+            let deadline = mem.read_i64_fast(buf + offsetof(State, deadline), 8)
+            let source = mem.read_i64_fast(buf + offsetof(State, picking), 8)
+            let player = mem.read_i64_fast(buf + offsetof(State, cat_media), 8)
+            if player > 0 {
+                let ok = open_player(player)
+                var note = "已打开播放器"
+                if ok == 0 { note = "同目录找不到可启动的播放器" }
+                ui.state_set(value: MediaNotice { cat_media: 0, status: note, ttl: 12 })
+            } else {
+            if source > 0 {
+                choose_files(source: source)
+            } else {
+                let route = mem.read_i64_fast(buf + offsetof(State, route_current), 8)
+                if clock < deadline && (route == ROUTE_TRANSFERS || route == ROUTE_PREFERENCES) {
+                    let speed = mem.read_i64_fast(buf + offsetof(State, speed),8)
+                    wait = 21
+                    var next = clock + speed * 3
+                    if next > deadline { next = deadline }
+                    ui.state_set(value: Tick { clock: next })
+                }
+                elapsed = elapsed + wait
+                if elapsed >= 120 {
+                    elapsed = 0
+                    let ttl = mem.read_i64_fast(buf + offsetof(State, ttl), 8)
+                    if ttl > 0 { ui.state_set(value: Expiry { ttl: ttl - 1 }) }
+                }
+            }
+            }
+        }
+        time.sleep(ms: wait)
+    }
+    return 0
+}
+
+pure fn window_view(state: State) -> View {
+    return ui.column(width: Size.fill, height: Size.fill, children: [
+        ui_chrome.standard_bar(title: "TZ Controls", height: 34.0, tools: route_history(),
+            background: ui.rgb(r: 246,g: 247,b: 250,dark: ui.rgb(24,26,31)),
+            ink: ui.rgb(r: 75,g: 83,b: 94,dark: ui.rgb(195,202,212))),
+        view(state)
+    ])
+}
+
+fn main() -> i64 {
+    let tree_rows = ui_tree.entries()
+    if list.push(tree_rows, ui_tree.Entry { id: 10, depth: 0, branch: true, expanded: true, label: "设计资源", detail: "2 项" }) == false { return 1 }
+    if list.push(tree_rows, ui_tree.Entry { id: 11, depth: 1, branch: false, expanded: false, label: "图标.svg", detail: "1.4 KB" }) == false { return 1 }
+    if list.push(tree_rows, ui_tree.Entry { id: 12, depth: 1, branch: false, expanded: false, label: "封面.png", detail: "960 KB" }) == false { return 1 }
+    var tree_visible = ui_tree.entries()
+    match ui_tree.visible(tree_rows) {
+        ok(result) => { tree_visible = result }
+        err(_) => { return 1 }
+    }
+    let rows = list<Transfer>()
+    if list.push(rows,Transfer { id: 1, name: "湖畔日出.jpg", ext: "JPG", size: 4850000, base: 3600, start: 0, phase: 1 }) == false { return 1 }
+    if list.push(rows,Transfer { id: 2, name: "徒步地图.zip", ext: "ZIP", size: 12200000, base: 6200, start: 0, phase: 2 }) == false { return 1 }
+    if list.push(rows,Transfer { id: 3, name: "周末行程.pdf", ext: "PDF", size: 620000, base: 10000, start: 0, phase: 3 }) == false { return 1 }
+    if list.push(rows,Transfer { id: 4, name: "装备清单.txt", ext: "TXT", size: 2400, base: 0, start: 0, phase: 4 }) == false { return 1 }
+    let tasks = list<string>()
+    if list.push(tasks, "确认徒步路线") == false { return 1 }
+    if list.push(tasks, "给相机充电") == false { return 1 }
+    if list.push(tasks, "准备咖啡和三明治") == false { return 1 }
+    let buf = mem.alloc(size: sizeof(State), flags: 3)
+    if buf == 0 { return 1 }
+    let job = spawn(worker(buf: buf))
+    ui.app(title: "TZ Controls", width: 1000, height: 720, resizable: true, window_mode: WindowMode.custom,
+        spacing_delta_field: "spacing", motion_field: "motion", dark_field: "dark", accent_field: "accent", wide_width: 880, on_medium: Event.tablet, compact_width: 640, on_compact: Event.narrow, on_wide: Event.wide,
+        initial_state: State { cat_media: 0, cat_section: 0, orb_period: false, orb_trend: true, orb_tips: true, orb_project: false, orb_items: orbit_items(group: 0, limit: 3), orb_limit: 3, orb_hex: "#5955ED", orb_window_text: "今日计划\n\n01　检查深色外观\n02　试听音乐样例\n03　整理项目资源", orb_qty: 2, orb_qty_draft: "2", orb_level: 70, orb_alpha: 178, orb_level_x: 156, orb_check: true, orb_calendar: true, orb_saving: 0, orb_demo_loading: false, orb_phase: 0, orb_group: 0, orb_loading: 0, orb_overlay: 0, orb_window: 0, orb_nav: 0, orb_side: 0, orb_top: 0, orb_query: "", orb_pw_shown: false, orb_search: "", orb_desc: "", orb_desc_count: 0, orb_option: 0, orb_segment: 0, orb_drop: false, orb_mode: 0, orb_mail: "", orb_city: "", orb_city_open: false, orbit_chat_cleared: false, orb_form_error: "", orb_form_ok: false, orb_fold: false, orb_point: 0, orb_point_x: 0, orb_point_y: 0, orb_refresh: 0, cat_platforms: 3, cat_low: 25, cat_high: 75, cat_low_x: 56, cat_high_x: 168, cat_title: "", cat_password: "", cat_error: "", cat_valid: false, cat_photo: 0, cat_preview: false, cat_rating: 3, cat_expand: false, cat_tree_rows: tree_rows, cat_tree_visible: tree_visible, cat_asset: 0, cat_year: 2026, cat_month: 12, cat_start: 20261221, cat_end: 20261221, cat_awaiting: false, cat_time: 540, cat_page: 0, cat_reverse: false, cat_busy: false, cat_chip: true, cat_note: "", cat_messages: list<string>(), ball_word: 8165653672, ball_r: 107, ball_g: 168, ball_b: 252, ball_size: 5, ball_alpha: 6, ball_rx: 47, ball_gx: 76, ball_bx: 112, ball_sx: 56, ball_ax: 34, glass_zoom: 60, glass_zx: 45, glass_blur: 0, glass_bx_blur: 0, glass_ink: 0, glass_r: 187, glass_g: 223, glass_b: 255, glass_alpha: 20, glass_word: 30962247790485435, glass_code: 12312575, glass_rx: 83, glass_gx: 98, glass_bx: 112, glass_ax: 22, medium: false, tab_x: 0, mode_x: 0, space_x: 56, round_x: 56, knob_x: 15, dark: 0, accent: 5854701, spacing: 0, rounding: 18, motion: true, entering: false, draft: "", rows: rows, clock: 0, deadline: 6400, serial: 4, pending: list<Transfer>(), dragging: false, picking: 0, speed_x: 16, speed: 2, automatic: 1, automatic_x: 0,
+            ttl: 0, route_current: ROUTE_TASKS, route_entries: list<i64>(), route_cursor: 0, popup: 0, filter: 0, count: 2, count_draft: "2", compact: false,
+            detail: false, checked: 1, tasks: tasks, query: "", note: "", status: "", burst: 0 },
+        update: update, view: window_view)
+    cancel(job)
+    mem.free(addr: buf, size: sizeof(State))
+    return 0
+}

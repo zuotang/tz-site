@@ -1,0 +1,28 @@
+// Input owns no hidden business state. Queue admission is handled by Update.
+import events
+import std.ui
+
+pub pure fn view(draft: string) -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(112.0), padding: ui.insets_all(16.0),
+        background: ui.rgb(18, 22, 26), border: ui.rgb(38, 45, 52), border_width: 1.0,
+        child: ui.column(width: Size.fill, gap: 8.0, children: [
+            ui.text(value: "YOUR TASK", style: TextStyle { size: 12.0, weight: FontWeight.bold, color: ui.rgb(111, 227, 210) }),
+            ui.row(width: Size.fill, gap: 10.0, children: [
+                ui.input(value: draft, event: events.Event.changed, submit: events.Event.send,
+                    width: Size.fill, height: Size.fixed(44.0), max_len: 2000,
+                    placeholder: "Describe the change. Press Enter to send.",
+                    background: ui.rgb(12, 15, 17), border: ui.rgb(52, 61, 70), border_width: 1.0,
+                    radius: 10.0, focus_border: ui.rgb(111, 227, 210), focus_border_width: 1.0,
+                    caret_color: ui.rgb(111, 227, 210), placeholder_color: ui.rgb(110, 122, 132),
+                    style: TextStyle { size: 13.0, weight: FontWeight.normal, color: ui.rgb(230, 235, 238) }),
+                ui.button(text: "Send", event: events.Event.send,
+                    width: Size.fixed(88.0), height: Size.fixed(44.0),
+                    style: TextStyle { size: 13.0, weight: FontWeight.bold, color: ui.rgb(10, 18, 16) },
+                    styles: Styles {
+                        base: Deco { background: ui.rgb(111, 227, 210), radius: 8.0 },
+                        hover: Deco { background: ui.rgb(146, 240, 227), radius: 18.0 },
+                        transition: Transition { ms: 180, easing: "ease_out" }
+                    })
+            ])
+        ]))
+}

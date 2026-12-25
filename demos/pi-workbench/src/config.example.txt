@@ -1,0 +1,36 @@
+# tzcli config: one key=value per line. Copy to cfg.txt and edit.
+api_key=sk-REPLACE_ME
+host=api.deepseek.com
+model=deepseek-flash
+route=3
+port=443
+# Tools are in-process modules under tools/ (read/write/edit/bash/search);
+# no tool executables or temp files are needed.
+
+
+session=sessions/run.jsonl
+# resume=1 replays the session log before the first turn.
+# interactive=1 reads one task per stdin line (exit/quit ends) in the shared session.
+# interactive=1
+max_turns=8
+tool_timeout_ms=60000
+tool_cap=65536
+
+# Prompt: base system text plus the head of system_file (default AGENTS.md).
+system=You are a coding agent. Inspect the workspace with the provided tools before answering.
+system_file=AGENTS.md
+context_max=600
+
+# Task for this run (or task_file=...).
+task=Read note.txt and summarise it.
+
+# Skills (optional, Pi-style). Each <skills_dir>/<name>/SKILL.md is advertised to
+# the model as "- name: description"; the full body loads on demand via the
+# `skill` tool. skills_dir is relative to the config file's directory (default
+# ./skills). skills_advertise caps the bytes reserved in the 1 KiB system prompt.
+skills_dir=skills
+# skills_advertise=320
+
+# Optional console MCP client. Set the absolute path of a trusted TZ CLI.
+# Local Qwen also requires agent_tools=2 (full tools including shell).
+mcp_program=

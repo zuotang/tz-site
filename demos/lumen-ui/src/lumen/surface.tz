@@ -1,0 +1,87 @@
+// LUMEN surface: wallpaper blobs, glass panels/cards, section header, divider.
+import std.ui
+import std.text
+import lumen.tokens as tokens
+
+// Soft colored blobs behind the glass. TZ has no blurred-box primitive, so each
+// blob is a large rounded box with low opacity; the glass sample/refraction on
+// top turns them into liquid light.
+pure fn blob(x: i64, y: i64, size: f64, radius: f64, color: Color, opacity: i64) -> View {
+    return ui.box(width: Size.fixed(size), height: Size.fixed(size), radius: radius,
+        border_width: 0.0, background: color, opacity: opacity,
+        translate_x: x, translate_y: y, child: ui.text(value: ""))
+}
+
+// Default full-window wallpaper: four drifting colour blobs.
+pub pure fn blobs() -> View {
+    return ui.stack(width: Size.fill, height: Size.fill, children: [
+        blob(x: -120, y: -110, size: 560.0, radius: 280.0, color: ui.rgb(r: 61, g: 107, b: 255), opacity: 52),
+        blob(x: 760, y: 40, size: 480.0, radius: 240.0, color: ui.rgb(r: 139, g: 92, b: 246), opacity: 46),
+        blob(x: 320, y: 470, size: 560.0, radius: 280.0, color: ui.rgb(r: 255, g: 95, b: 168), opacity: 30),
+        blob(x: 820, y: 560, size: 420.0, radius: 210.0, color: ui.rgb(r: 34, g: 199, b: 224), opacity: 26)
+    ])
+}
+
+// Full-window wallpaper: wall colour + selectable backdrop (blobs or image).
+pub pure fn canvas(content: View, backdrop: View) -> View {
+    return ui.box(width: Size.fill, height: Size.fill, border_width: 0.0,
+        background: ui.rgb(r: 16, g: 19, b: 27),
+        child: ui.stack(width: Size.fill, height: Size.fill, children: [
+            backdrop,
+            content
+        ]))
+}
+
+// Glass surface primitive shared by panels and cards. `tint` is a
+// glass_control word (see tokens.TINT_*).
+pub pure fn glass_box(tint: i64, radius: f64, padding: f64, child: View) -> View {
+    return ui.box(width: Size.fill, height: Size.auto, radius: radius, border_width: 0.0,
+        padding: ui.insets_all(padding),
+        backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+        child: child)
+}
+
+pub pure fn panel(tint: i64, title: string, children: List<View>) -> View {
+    return glass_box(tint: tint, radius: tokens.R_L, padding: 24.0,
+        child: ui.column(width: Size.fill, gap: 12.0, children: [
+            ui.row(width: Size.fill, height: Size.fixed(18.0), gap: 10.0, align: Align.center, children: [
+                ui.text(value: title, width: Size.auto, height: Size.fixed(16.0),
+                    style: TextStyle { size: 10.5, weight: FontWeight.semibold,
+                        color: ui.rgb(r: 146, g: 157, b: 176) }),
+                ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0,
+                    background: ui.rgb(r: 44, g: 50, b: 64), child: ui.text(value: ""))
+            ]),
+            ui.column(width: Size.fill, gap: 12.0, children: children)
+        ]))
+}
+
+pub pure fn card(tint: i64, child: View) -> View {
+    return glass_box(tint: tint, radius: tokens.R_L, padding: 22.0, child: child)
+}
+
+pub pure fn divider() -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0,
+        background: ui.rgb(r: 44, g: 50, b: 64), child: ui.text(value: ""))
+}
+
+pub pure fn section(index: string, title: string) -> View {
+    return ui.row(width: Size.fill, height: Size.fixed(36.0), gap: 14.0, align: Align.center, justify: Justify.start, children: [
+        ui.text(value: index, width: Size.fixed(28.0), height: Size.fixed(20.0),
+            style: TextStyle { size: 11.0, weight: FontWeight.semibold,
+                color: ui.rgb(r: 146, g: 157, b: 176) }),
+        ui.text(value: title, width: Size.fixed(150.0), height: Size.fixed(28.0),
+            style: TextStyle { size: 23.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) }),
+        ui.box(width: Size.fill, height: Size.fixed(1.0), border_width: 0.0,
+            background: ui.rgb(r: 44, g: 50, b: 64), child: ui.text(value: ""))
+    ])
+}
+
+pub pure fn body(label: string) -> View {
+    return ui.text(value: label, width: Size.fill, height: Size.auto,
+        style: TextStyle { size: 13.5, weight: FontWeight.normal, color: ui.rgb(r: 184, g: 192, b: 207) })
+}
+
+pub pure fn muted(label: string) -> View {
+    return ui.text(value: label, width: Size.fill, height: Size.auto,
+        style: TextStyle { size: 12.0, color: ui.rgb(r: 146, g: 157, b: 176) })
+}

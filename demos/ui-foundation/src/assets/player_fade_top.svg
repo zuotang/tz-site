@@ -1,0 +1,1 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="8" height="128" viewBox="0 0 8 128"><defs><linearGradient id="shade" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop offset="0" stop-color="#090b20" stop-opacity=".70"/><stop offset="1" stop-color="#090b20" stop-opacity="0"/></linearGradient></defs><rect width="8" height="128" fill="url(#shade)"/></svg>

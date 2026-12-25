@@ -1,0 +1,51 @@
+// Native titlebar for the Claude workbench layout. Windows owns move/resize and
+// system actions; the application owns only the rendered controls.
+import components.pill
+import std.ui
+
+pub pure fn view(status: string) -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(64.0), padding: ui.insets_lr(16.0, 6.0),
+        background: ui.rgb(18, 22, 26), border: ui.rgb(38, 45, 52), border_width: 1.0, window_drag: true,
+        child: ui.row(width: Size.fill, height: Size.fill, gap: 12.0, align: Align.center, children: [
+            ui.column(width: Size.fill, gap: 2.0, children: [
+                ui.text(value: "重构 session store：追加式写入", style: TextStyle { size: 16.0, weight: FontWeight.bold, color: ui.rgb(230, 235, 238) }),
+                ui.text(value: "sess_8f3a21  ·  离线示例", style: TextStyle { size: 11.0, weight: FontWeight.normal, color: ui.rgb(154, 166, 175) })
+            ]),
+            ui.text(value: status, width: Size.fixed(78.0), style: TextStyle { size: 12.0, weight: FontWeight.bold, color: ui.rgb(111, 227, 210) }),
+            components.pill.neutral(text: "OFFLINE"),
+            ui.row(width: Size.auto, gap: 2.0, align: Align.center, children: [
+                minimize_button(),
+                maximize_button(),
+                ui.button(text: "×", semantic_label: "关闭", window_action: WindowAction.close,
+                    width: Size.fixed(36.0), height: Size.fixed(30.0), padding: ui.insets_all(5.0), border_width: 0.0,
+                    style: TextStyle { size: 15.0, weight: FontWeight.normal, color: ui.rgb(230, 235, 238) },
+                    styles: Styles {
+                        base: Deco { background: ui.rgb(18, 22, 26), radius: 6.0 },
+                        hover: Deco { background: ui.rgb(148, 44, 57), radius: 6.0 },
+                        pressed: Deco { background: ui.rgb(123, 35, 45), radius: 6.0 }
+                    })
+            ])
+        ]))
+}
+
+pure fn minimize_button() -> View {
+    return ui.button(text: "−", semantic_label: "最小化", window_action: WindowAction.minimize,
+        width: Size.fixed(36.0), height: Size.fixed(30.0), padding: ui.insets_all(5.0), border_width: 0.0,
+        style: TextStyle { size: 14.0, weight: FontWeight.normal, color: ui.rgb(230, 235, 238) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(18, 22, 26), radius: 6.0 },
+            hover: Deco { background: ui.rgb(39, 48, 56), radius: 6.0 },
+            pressed: Deco { background: ui.rgb(32, 38, 44), radius: 6.0 }
+        })
+}
+
+pure fn maximize_button() -> View {
+    return ui.button(text: "□", semantic_label: "最大化或还原", window_action: WindowAction.maximize,
+        width: Size.fixed(36.0), height: Size.fixed(30.0), padding: ui.insets_all(5.0), border_width: 0.0,
+        style: TextStyle { size: 14.0, weight: FontWeight.normal, color: ui.rgb(230, 235, 238) },
+        styles: Styles {
+            base: Deco { background: ui.rgb(18, 22, 26), radius: 6.0 },
+            hover: Deco { background: ui.rgb(39, 48, 56), radius: 6.0 },
+            pressed: Deco { background: ui.rgb(32, 38, 44), radius: 6.0 }
+        })
+}

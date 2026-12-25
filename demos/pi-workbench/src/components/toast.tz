@@ -1,0 +1,17 @@
+// components/toast.tz — transient confirmation strip above the composer.
+//
+// The strip fades in from 0 to full opacity with a 220 ms transition, matching the
+// prototype's toast; the state text decides whether it exists at all.
+import std.ui
+
+pub pure fn view(message: string) -> View {
+    return ui.box(width: Size.fill, height: Size.fixed(28.0), padding: ui.insets_all(7.0),
+        background: ui.rgb(24, 29, 34), border: ui.rgb(38, 45, 52), border_width: 1.0, radius: 0.0,
+        opacity: 255, transition_ms: 220, transition_easing: "out",
+        child: ui.row(width: Size.fill, align: Align.center, gap: 8.0, children: [
+            ui.box(width: Size.fixed(7.0), height: Size.fixed(7.0), radius: 4.0,
+                background: ui.rgb(242, 196, 107), border_width: 0.0, child: ui.text(value: " ")),
+            ui.text(value: message, style: TextStyle { size: 11.0, weight: FontWeight.normal, color: ui.rgb(242, 196, 107) })
+        ])
+    )
+}

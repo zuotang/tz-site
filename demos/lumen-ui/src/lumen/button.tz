@@ -1,0 +1,73 @@
+// LUMEN buttons: every button is a glass surface (lens glass with tint word).
+import std.ui
+import std.text
+import lumen.tokens as tokens
+
+pure fn glass_button(label: string, action: Event, tint: i64, width: Size, height: f64,
+        pad_x: f64, radius: f64, font_size: f64, bold: bool) -> View {
+    return ui.button(hover_highlight: true, text: label, event: action, width: width, height: Size.fixed(height),
+        padding: ui.insets_lr(pad_x, pad_x), border_width: 0.0, radius: radius,
+        backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+        style: TextStyle { size: font_size, weight: bold, color: ui.rgb(255, 255, 255) })
+}
+
+pub pure fn glass(label: string, action: Event, tint: i64) -> View {
+    return glass_button(label: label, action: action, tint: tint, width: Size.auto, height: 48.0,
+        pad_x: 26.0, radius: 24.0, font_size: 14.0, bold: true)
+}
+
+pub pure fn primary(label: string, action: Event, tint: i64) -> View {
+    return glass_button(label: label, action: action, tint: tint, width: Size.auto, height: 48.0,
+        pad_x: 26.0, radius: 24.0, font_size: 14.0, bold: true)
+}
+
+pub pure fn sm(label: string, action: Event, tint: i64) -> View {
+    return glass_button(label: label, action: action, tint: tint, width: Size.auto, height: 38.0,
+        pad_x: 19.0, radius: 19.0, font_size: 12.5, bold: true)
+}
+
+pub pure fn lg(label: string, action: Event, tint: i64) -> View {
+    return glass_button(label: label, action: action, tint: tint, width: Size.auto, height: 54.0,
+        pad_x: 32.0, radius: 27.0, font_size: 15.0, bold: true)
+}
+
+pub pure fn icon(symbol: string, description: string, action: Event, tint: i64) -> View {
+    return glass_button(label: symbol, action: action, tint: tint, width: Size.fixed(48.0), height: 48.0,
+        pad_x: 0.0, radius: 24.0, font_size: 16.0, bold: false)
+}
+
+pub pure fn icon_sm(symbol: string, description: string, action: Event, tint: i64) -> View {
+    return glass_button(label: symbol, action: action, tint: tint, width: Size.fixed(38.0), height: 38.0,
+        pad_x: 0.0, radius: 19.0, font_size: 14.0, bold: false)
+}
+
+pub pure fn fab(symbol: string, description: string, action: Event, tint: i64) -> View {
+    return glass_button(label: symbol, action: action, tint: tint, width: Size.fixed(58.0), height: 58.0,
+        pad_x: 0.0, radius: 20.0, font_size: 24.0, bold: false)
+}
+
+pub pure fn disabled(label: string, tint: i64) -> View {
+    return ui.stack(width: Size.fixed(108.0), height: Size.fixed(48.0), children: [
+        ui.box(width: Size.fill, height: Size.fill, border_width: 0.0, radius: 24.0,
+            backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+            child: ui.text(value: label, width: Size.fill, height: Size.fill, align: Align.center,
+                style: TextStyle { size: 14.0, weight: FontWeight.semibold, color: ui.rgb(r: 146, g: 157, b: 176) })),
+        ui.box(width: Size.fill, height: Size.fill, border_width: 0.0, radius: 24.0,
+            background: ui.rgb(r: 16, g: 19, b: 27), opacity: 102, child: ui.text(value: ""))
+    ])
+}
+
+pub pure fn loading(label: string, action: Event, tint: i64) -> View {
+    return ui.stack(width: Size.fixed(148.0), height: Size.fixed(48.0), children: [
+        glass_button(label: "", action: action, tint: tint, width: Size.fill, height: 48.0,
+            pad_x: 26.0, radius: 24.0, font_size: 14.0, bold: true),
+        ui.row(width: Size.fill, height: Size.fill, align: Align.center, justify: Justify.center, gap: 8.0, children: [
+            ui.text(value: "◌", width: Size.auto, height: Size.fixed(20.0), align: Align.center,
+                style: TextStyle { size: 15.0, color: ui.rgb(r: 255, g: 255, b: 255) }),
+            ui.text(value: label, width: Size.auto, height: Size.fixed(20.0), align: Align.center,
+                style: TextStyle { size: 14.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) })
+        ]),
+        ui.button(hover_highlight: true, text: "", semantic_label: label, event: action, width: Size.fill, height: Size.fill,
+            border_width: 0.0, radius: 24.0, bare: true)
+    ])
+}

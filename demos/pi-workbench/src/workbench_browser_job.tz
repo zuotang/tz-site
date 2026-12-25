@@ -1,0 +1,465 @@
+// Native TZ Browser MCP worker. Talks directly to the Browser MCP stdio server.
+// One OS-thread job owns one Browser MCP stdio connection and drives ChatGPT.
+import std.fs
+import std.json
+import std.mcp_stdio
+import std.mem
+import std.sync
+import std.sys
+import std.text
+import std.thread
+import std.time
+
+const HANDLE = 0
+const DONE = 8
+const STOP = 16
+const OUT_LEN = 24
+const MSG_LEN = 32
+const TASK_LEN = 40
+const URL_LEN = 48
+const TAB_LEN = 56
+const NODE_LEN = 64
+const ENTRY_LEN = 72
+const MSG = 80
+const TASK = 8272
+const URL = 8528
+const TAB = 9552
+const NODE = 9584
+const ENTRY = 10608
+const OUT = 11632
+const OUT_CAP = 65536
+const SIZE = 77168
+
+const PROBE_JS = "() => { const q = s => document.querySelector(s); const qa = s => [...document.querySelectorAll(s)]; const composer = q(\"#prompt-textarea\") || q(\"[data-composer-input] [data-composer-markdown][role=\\\"textbox\\\"][contenteditable=\\\"true\\\"]\") || q(\"[data-composer-input] [contenteditable=\\\"true\\\"]\"); const busy = !!q(\"button[data-testid=\\\"stop-button\\\"], [data-is-streaming=\\\"true\\\"]\"); return { ok: true, composer: !!composer, busy: busy, users: qa(\"[data-user-message-bubble]\").length, assistants: qa(\"[data-chatgpt-assistant-response]\").length, url: location.href }; }"
+const PREPARE_PREFIX = "() => { const hex = \""
+const PREPARE_SUFFIX = "\"; const q = s => document.querySelector(s); const box = q(\"#prompt-textarea\") || q(\"[data-composer-input] [data-composer-markdown][role=\\\"textbox\\\"][contenteditable=\\\"true\\\"]\") || q(\"[data-composer-input] [contenteditable=\\\"true\\\"]\"); if (!box) return { ok: false, reason: \"composer_missing\" }; if (q(\"button[data-testid=\\\"stop-button\\\"], [data-is-streaming=\\\"true\\\"]\")) return { ok: false, reason: \"page_busy\" }; const bytes = new Uint8Array(hex.length / 2); for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16); const msg = new TextDecoder().decode(bytes); const isText = box instanceof HTMLTextAreaElement; if (isText) { box.focus(); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, \"value\").set; set.call(box, msg); box.dispatchEvent(new Event(\"input\", { bubbles: true })); } else { if (!box.isContentEditable) return { ok: false, reason: \"not_editable\" }; box.focus(); const range = document.createRange(); range.selectNodeContents(box); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range); if (!document.execCommand(\"insertText\", false, msg)) return { ok: false, reason: \"insert_failed\" }; } const norm = s => (s || \"\").replace(/\\s+/g, \" \").trim(); const draft = isText ? box.value : box.innerText; const same = norm(draft) === norm(msg); return { ok: same, reason: same ? \"\" : \"draft_mismatch\" }; }"
+const SEND_JS = "() => { const q = s => document.querySelector(s); const box = q(\"#prompt-textarea\") || q(\"[data-composer-input] [data-composer-markdown][role=\\\"textbox\\\"][contenteditable=\\\"true\\\"]\") || q(\"[data-composer-input] [contenteditable=\\\"true\\\"]\"); if (!box) return { ok: false, reason: \"composer_missing\" }; const norm = s => (s || \"\").replace(/\\s+/g, \" \").trim(); const draft = box instanceof HTMLTextAreaElement ? box.value : box.innerText; if (!norm(draft)) return { ok: false, reason: \"empty_draft\" }; const buttons = [...document.querySelectorAll(\"button[data-testid=\\\"send-button\\\"], button[aria-label=\\\"发送\\\"], button[aria-label=\\\"Send prompt\\\"]\")].filter(b => b.getClientRects().length && getComputedStyle(b).visibility !== \"hidden\"); if (buttons.length !== 1) return { ok: false, reason: \"send_button\" }; const b = buttons[0]; if (b.disabled || b.getAttribute(\"aria-disabled\") === \"true\") return { ok: false, reason: \"send_disabled\" }; b.click(); return { ok: true }; }"
+const READ_JS = "() => { const qa = s => [...document.querySelectorAll(s)]; const users = qa(\"[data-user-message-bubble]\"); const assts = qa(\"[data-chatgpt-assistant-response]\"); const busy = !!document.querySelector(\"button[data-testid=\\\"stop-button\\\"], [data-is-streaming=\\\"true\\\"]\"); let reply = \"\"; let final = false; let bodies = 0; if (assts.length) { const last = assts[assts.length - 1]; final = last.matches(\"[data-final-response]\"); const bodyNodes = last.querySelectorAll(\"[data-response-body]\"); bodies = bodyNodes.length; if (bodies === 1) { const codes = bodyNodes[0].querySelectorAll(\"pre code\"); reply = (codes.length === 1 ? codes[0].textContent : (bodyNodes[0].innerText || \"\")).trim(); } } return { ok: true, url: location.href, users: users.length, assistants: assts.length, busy: busy, final: final, bodies: bodies, reply: reply }; }"
+
+pub fn new() -> i64 { return mem.alloc(size: SIZE, flags: 3) }
+
+fn path_join(base: string, leaf: string) -> string {
+    if text.len(base) == 0 { return leaf }
+    let last = text.byte(base, text.len(base) - 1)
+    if last == 47 || last == 92 { return text.concat(a: base, b: leaf) }
+    return text.concat(a: text.concat(a: base, b: "/"), b: leaf)
+}
+
+pub fn find_node() -> string {
+    let env = sys.getenv(name: "TZ_NODE")
+    if env != "" && fs.exists(path: env) { return env }
+    let path = sys.getenv(name: "PATH")
+    let n = text.len(path)
+    var start = 0
+    while start < n {
+        var end = start
+        while end < n && text.byte(path, end) != 59 { end = end + 1 }
+        if end > start {
+            let dir = text.substr(path, start, end)
+            let cand = path_join(base: dir, leaf: "node.exe")
+            if fs.exists(path: cand) { return cand }
+        }
+        start = end + 1
+    }
+    let a = "C:/nodejs/node.exe"
+    if fs.exists(path: a) { return a }
+    let b = "C:/Program Files/nodejs/node.exe"
+    if fs.exists(path: b) { return b }
+    return ""
+}
+
+pub fn find_entry() -> string {
+    let env = sys.getenv(name: "TZ_BROWSER_MCP_ENTRY")
+    if env != "" && fs.exists(path: env) { return env }
+    let local = sys.getenv(name: "LOCALAPPDATA")
+    if local != "" {
+        let npx = path_join(base: local, leaf: "npm-cache/_npx")
+        if fs.exists(path: npx) {
+            let dirs = fs.list_dir(path: npx)
+            var i = 0
+            while i < list.len(dirs) {
+                let cand = path_join(base: path_join(base: path_join(base: npx, leaf: list.get_or_zero(dirs, i)), leaf: "node_modules"), leaf: "@browsermcp/mcp/dist/index.js")
+                if fs.exists(path: cand) { return cand }
+                i = i + 1
+            }
+        }
+    }
+    let app = sys.getenv(name: "APPDATA")
+    if app != "" {
+        let cand = path_join(base: path_join(base: path_join(base: path_join(base: app, leaf: "npm"), leaf: "node_modules"), leaf: "@browsermcp"), leaf: "mcp/dist/index.js")
+        if fs.exists(path: cand) { return cand }
+    }
+    return ""
+}
+
+pub fn available() -> bool {
+    return find_node() != "" && find_entry() != ""
+}
+
+fn content_text(raw: string) -> string {
+    let n = json.arr_len(addr: text.addr(raw), len: text.len(raw), path: "result.content")
+    var out = ""
+    var i = 0
+    while i < n {
+        let idx = text.from_i64(v: i)
+        var kind = ""
+        match json.get_str(addr: text.addr(raw), len: text.len(raw), path: "result.content.${idx}.type") {
+            ok(v) => { kind = v }
+            err(e) => {}
+        }
+        if kind == "text" {
+            match json.get_str(addr: text.addr(raw), len: text.len(raw), path: "result.content.${idx}.text") {
+                ok(v) => {
+                    if out != "" { out = text.concat(a: out, b: "\n") }
+                    out = text.concat(a: out, b: v)
+                }
+                err(e) => {}
+            }
+        }
+        i = i + 1
+    }
+    return text.substr(out, 0, text.len(out))
+}
+
+fn call_browser(c: mcp_stdio.Connection, id: i64, commands: string, timeout_ms: i64) -> string {
+    let e = json.enc_new(cap: text.len(commands) * 6 + 64)
+    if e == 0 { return "ERROR:allocation failed" }
+    json.enc_raw(h: e, s: "{\"commands\":")
+    json.enc_str(h: e, s: commands)
+    json.enc_raw(h: e, s: "}")
+    let args = text.substr(json.enc_text(h: e), 0, json.enc_len(h: e))
+    json.enc_free(h: e)
+    let ex = mcp_stdio.call(c: c, id: id, name: "browser", arguments: args, timeout_ms: timeout_ms)
+    if ex.error != "" { let eb = text.concat(a: "ERROR:", b: ex.error) return text.substr(eb, 0, text.len(eb)) }
+    let raw = ex.response
+    let txt = content_text(raw: raw)
+    if json.get_bool(addr: text.addr(raw), len: text.len(raw), path: "result.isError") == 1 {
+        if txt == "" { return "ERROR:browser_mcp_error" }
+        let eb = text.concat(a: "ERROR:", b: txt)
+        return text.substr(eb, 0, text.len(eb))
+    }
+    if txt == "" { return "ERROR:empty browser result" }
+    if text.index_of(txt, "✗ step") >= 0 { return text.concat(a: "ERROR:", b: "browser_command_failed") }
+    return txt
+}
+
+fn eval_js(c: mcp_stdio.Connection, id: i64, js: string, timeout_ms: i64) -> string {
+    if text.index_of(js, "'") >= 0 { return "ERROR:js quote" }
+    let r = call_browser(c: c, id: id, commands: text.concat(a: text.concat(a: "eval '", b: js), b: "'"), timeout_ms: timeout_ms)
+    if text.starts_with(s: r, prefix: "ERROR:") { return text.substr(r, 0, text.len(r)) }
+    var line = ""
+    let txt = r
+    let n = text.len(txt)
+    var start = 0
+    while start <= n {
+        var end = start
+        while end < n && text.byte(txt, end) != 10 { end = end + 1 }
+        let cand = text.trim(text.substr(txt, start, end))
+        if text.len(cand) > 0 && text.byte(cand, 0) == 123 && json.valid(addr: text.addr(cand), len: text.len(cand)) {
+            line = cand
+            break
+        }
+        if end >= n { break }
+        start = end + 1
+    }
+    if line == "" { return "ERROR:eval result missing" }
+    return text.substr(line, 0, text.len(line))
+}
+
+fn error_reason(r: string) -> string {
+    if text.starts_with(s: r, prefix: "ERROR:") {
+        let x = text.substr(r, 6, text.len(r))
+        return text.substr(x, 0, text.len(x))
+    }
+    return text.substr(r, 0, text.len(r))
+}
+
+pub fn parse_tab_id(txt: string) -> string {
+    let n = text.len(txt)
+    var best = ""
+    var i = 0
+    while i + 4 <= n {
+        if text.byte(txt, i) == 116 && text.byte(txt, i + 1) == 97 && text.byte(txt, i + 2) == 98 && text.byte(txt, i + 3) == 32 {
+            var j = i + 4
+            var out = ""
+            while j < n {
+                let c = text.byte(txt, j)
+                if c < 48 || c > 57 { break }
+                out = text.concat(a: out, b: text.substr(txt, j, j + 1))
+                j = j + 1
+            }
+            if out != "" { best = out }
+            i = j
+        } else {
+            i = i + 1
+        }
+    }
+    return best
+}
+
+fn write_json(job: i64, status: string, reply: string, url: string, tab: string, task: string, reason: string) -> i64 {
+    let e = json.enc_new(cap: (text.len(reply) + text.len(reason) + text.len(url) + text.len(tab) + text.len(task)) * 6 + 512)
+    if e == 0 { return 1 }
+    json.enc_raw(h: e, s: "{\"status\":")
+    json.enc_str(h: e, s: status)
+    json.enc_raw(h: e, s: ",\"reply\":")
+    json.enc_str(h: e, s: reply)
+    json.enc_raw(h: e, s: ",\"url\":")
+    json.enc_str(h: e, s: url)
+    json.enc_raw(h: e, s: ",\"tab\":")
+    json.enc_str(h: e, s: tab)
+    json.enc_raw(h: e, s: ",\"task\":")
+    json.enc_str(h: e, s: task)
+    json.enc_raw(h: e, s: ",\"reason\":")
+    json.enc_str(h: e, s: reason)
+    json.enc_raw(h: e, s: "}")
+    let out = text.substr(json.enc_text(h: e), 0, json.enc_len(h: e))
+    json.enc_free(h: e)
+    var n = text.len(out)
+    if n > OUT_CAP { n = OUT_CAP }
+    if n > 0 { mem.copy(dst: job + OUT, src: text.addr(out), len: n) }
+    mem.write_i64_fast(addr: job + OUT_LEN, len: 8, value: n)
+    sync.atomic_store(addr: job + DONE, value: 1)
+    return 0
+}
+
+fn field(raw: string, path: string) -> string {
+    match json.get_str(addr: text.addr(raw), len: text.len(raw), path: path) {
+        ok(v) => { return v }
+        err(e) => {}
+    }
+    return ""
+}
+
+fn job_str(job: i64, off: i64, len_off: i64) -> string {
+    let n = mem.read_i64_fast(job + len_off, 8)
+    if n <= 0 { return "" }
+    let v = text.from_address(addr: job + off, len: n)
+    return text.substr(v, 0, n)
+}
+
+fn stopped(job: i64) -> bool { return sync.atomic_load(addr: job + STOP) != 0 }
+
+fn kernel(job: i64) -> i64 {
+    let msg = job_str(job: job, off: MSG, len_off: MSG_LEN)
+    let task = job_str(job: job, off: TASK, len_off: TASK_LEN)
+    var start_url = job_str(job: job, off: URL, len_off: URL_LEN)
+    var tab = job_str(job: job, off: TAB, len_off: TAB_LEN)
+    var url = start_url
+    let node = job_str(job: job, off: NODE, len_off: NODE_LEN)
+    let entry = job_str(job: job, off: ENTRY, len_off: ENTRY_LEN)
+    if node == "" || entry == "" {
+        return write_json(job: job, status: "no_send", reply: "", url: url, tab: tab, task: task, reason: "未找到 Node 或已安装的 Browser MCP（@browsermcp/mcp）")
+    }
+    let argv = list<string>()
+    list.push(argv, entry)
+    let opened = mcp_stdio.connect(program: node, args: argv)
+    if opened.error != "" {
+        return write_json(job: job, status: "no_send", reply: "", url: url, tab: tab, task: task, reason: "Browser MCP 启动失败：${opened.error}")
+    }
+    let c = opened.connection
+    var id = 3
+    if tab != "" {
+        let sel = call_browser(c: c, id: id, commands: text.concat(a: "tab select ", b: tab), timeout_ms: 10000)
+        id = id + 1
+        if text.starts_with(s: sel, prefix: "ERROR:") { tab = "" }
+    }
+    if tab == "" {
+        if url == "" { url = "https://chatgpt.com/" }
+        let cmd_tmp = text.concat(a: "tab new ", b: url)
+        let made = call_browser(c: c, id: id, commands: cmd_tmp, timeout_ms: 30000)
+        id = id + 1
+        if text.starts_with(s: made, prefix: "ERROR:") {
+            mcp_stdio.close(c: c)
+            return write_json(job: job, status: "no_send", reply: "", url: url, tab: "", task: task, reason: "无法打开 ChatGPT 标签页：${error_reason(r: made)}")
+        }
+        tab = parse_tab_id(made)
+        if tab == "" {
+            mcp_stdio.close(c: c)
+            return write_json(job: job, status: "no_send", reply: "", url: url, tab: "", task: task, reason: "Browser MCP 未返回标签页编号")
+        }
+    }
+    var before_users = 0
+    var before_assistants = 0
+    var ready = false
+    var nav_tried = false
+    var tries = 0
+    while tries < 80 {
+        if stopped(job) {
+            mcp_stdio.close(c: c)
+            return write_json(job: job, status: "no_send", reply: "", url: url, tab: tab, task: task, reason: "已停止")
+        }
+        let p = eval_js(c: c, id: id, js: PROBE_JS, timeout_ms: 15000)
+        id = id + 1
+        if text.starts_with(s: p, prefix: "ERROR:") == false && json.get_bool(addr: text.addr(p), len: text.len(p), path: "ok") == 1 {
+            let has_composer = json.get_bool(addr: text.addr(p), len: text.len(p), path: "composer") == 1
+            let busy = json.get_bool(addr: text.addr(p), len: text.len(p), path: "busy") == 1
+            if has_composer && busy == false {
+                let cur = field(raw: p, path: "url")
+                if cur != "" { url = cur }
+                if text.index_of(start_url, "/c/") >= 0 && cur != start_url && nav_tried == false {
+                    nav_tried = true
+                    let nav = call_browser(c: c, id: id, commands: text.concat(a: "goto ", b: start_url), timeout_ms: 30000)
+                    id = id + 1
+                    if text.starts_with(s: nav, prefix: "ERROR:") == false { url = start_url }
+                    time.sleep(ms: 500)
+                    tries = tries + 1
+                    continue
+                }
+                ready = true
+                match json.get_i64(addr: text.addr(p), len: text.len(p), path: "users") { ok(v) => { before_users = v } err(e) => {} }
+                match json.get_i64(addr: text.addr(p), len: text.len(p), path: "assistants") { ok(v) => { before_assistants = v } err(e) => {} }
+                break
+            }
+        }
+        time.sleep(ms: 500)
+        tries = tries + 1
+    }
+    if ready == false {
+        mcp_stdio.close(c: c)
+        return write_json(job: job, status: "no_send", reply: "", url: url, tab: tab, task: task, reason: "ChatGPT 输入框未就绪或页面正忙")
+    }
+    let h = json.enc_new(cap: text.len(msg) * 2 + 1)
+    if h == 0 { mcp_stdio.close(c: c) return write_json(job: job, status: "no_send", reply: "", url: url, tab: tab, task: task, reason: "内存不足") }
+    var mi = 0
+    while mi < text.len(msg) {
+        let b = text.byte(msg, mi)
+        json.enc_byte(h: h, b: json.hexbyte(b >> 4))
+        json.enc_byte(h: h, b: json.hexbyte(b & 15))
+        mi = mi + 1
+    }
+    let hex = text.substr(json.enc_text(h: h), 0, json.enc_len(h: h))
+    json.enc_free(h: h)
+    let prep = eval_js(c: c, id: id, js: text.concat(a: text.concat(a: PREPARE_PREFIX, b: hex), b: PREPARE_SUFFIX), timeout_ms: 20000)
+    id = id + 1
+    if text.starts_with(s: prep, prefix: "ERROR:") || json.get_bool(addr: text.addr(prep), len: text.len(prep), path: "ok") != 1 {
+        var why = "无法写入输入框"
+        if text.starts_with(s: prep, prefix: "ERROR:") { why = error_reason(r: prep) }
+        else {
+            let pr = field(raw: prep, path: "reason")
+            if pr != "" { why = pr }
+        }
+        mcp_stdio.close(c: c)
+        return write_json(job: job, status: "no_send", reply: "", url: url, tab: tab, task: task, reason: why)
+    }
+    let sent = eval_js(c: c, id: id, js: SEND_JS, timeout_ms: 20000)
+    id = id + 1
+    if text.starts_with(s: sent, prefix: "ERROR:") {
+        mcp_stdio.close(c: c)
+        return write_json(job: job, status: "send_uncertain", reply: "", url: url, tab: tab, task: task, reason: "发送结果不确定（未自动重试）")
+    }
+    if json.get_bool(addr: text.addr(sent), len: text.len(sent), path: "ok") != 1 {
+        var why = "发送按钮不可用"
+        let sr = field(raw: sent, path: "reason")
+        if sr != "" { why = sr }
+        mcp_stdio.close(c: c)
+        return write_json(job: job, status: "no_send", reply: "", url: url, tab: tab, task: task, reason: why)
+    }
+    var user_seen = false
+    var candidate = ""
+    var candidate_url = ""
+    var stable = 0
+    let deadline = time.now() + 90000
+    var reads = 0
+    while time.now() < deadline {
+        if stopped(job) {
+            mcp_stdio.close(c: c)
+            if user_seen { return write_json(job: job, status: "reply_incomplete", reply: candidate, url: url, tab: tab, task: task, reason: "已停止等待回复") }
+            return write_json(job: job, status: "send_uncertain", reply: "", url: url, tab: tab, task: task, reason: "发送后已停止（未自动重试）")
+        }
+        let r = eval_js(c: c, id: id, js: READ_JS, timeout_ms: 15000)
+        id = id + 1
+        if text.starts_with(s: r, prefix: "ERROR:") == false && json.get_bool(addr: text.addr(r), len: text.len(r), path: "ok") == 1 {
+            reads = 0
+            var users = 0
+            var assistants = 0
+            match json.get_i64(addr: text.addr(r), len: text.len(r), path: "users") { ok(v) => { users = v } err(e) => {} }
+            match json.get_i64(addr: text.addr(r), len: text.len(r), path: "assistants") { ok(v) => { assistants = v } err(e) => {} }
+            let busy = json.get_bool(addr: text.addr(r), len: text.len(r), path: "busy") == 1
+            let cur = field(raw: r, path: "url")
+            let reply = field(raw: r, path: "reply")
+            let final = json.get_bool(addr: text.addr(r), len: text.len(r), path: "final") == 1
+            var bodies = 0
+            match json.get_i64(addr: text.addr(r), len: text.len(r), path: "bodies") { ok(v) => { bodies = v } err(e) => {} }
+            if cur != "" { url = cur }
+            if users > before_users { user_seen = true }
+            let conversation_url = text.index_of(cur, "/c/") >= 0
+            if user_seen && busy == false && assistants > before_assistants && final && bodies == 1 && reply != "" && conversation_url {
+                if reply == candidate && url == candidate_url { stable = stable + 1 }
+                else { candidate = reply candidate_url = url stable = 1 }
+                if stable >= 2 {
+                    mcp_stdio.close(c: c)
+                    return write_json(job: job, status: "ok", reply: reply, url: url, tab: tab, task: task, reason: "")
+                }
+            } else {
+                candidate = "" stable = 0
+            }
+        } else {
+            reads = reads + 1
+            if reads > 4 {
+                mcp_stdio.close(c: c)
+                if user_seen { return write_json(job: job, status: "reply_incomplete", reply: candidate, url: url, tab: tab, task: task, reason: "读取回复失败（未自动重试）") }
+                return write_json(job: job, status: "send_uncertain", reply: "", url: url, tab: tab, task: task, reason: "读取发送结果失败（未自动重试）")
+            }
+        }
+        time.sleep(ms: 400)
+    }
+    mcp_stdio.close(c: c)
+    if user_seen { return write_json(job: job, status: "reply_incomplete", reply: candidate, url: url, tab: tab, task: task, reason: "等待回复超时（未自动重试）") }
+    return write_json(job: job, status: "send_uncertain", reply: "", url: url, tab: tab, task: task, reason: "未确认发送成功（未自动重试）")
+}
+
+pub fn start(job: i64, message: string, task: string, url: string, tab: string, node: string, entry: string) -> bool {
+    let mn = text.len(message)
+    let tn = text.len(task)
+    let un = text.len(url)
+    let bn = text.len(tab)
+    let nn = text.len(node)
+    let en = text.len(entry)
+    if job == 0 || mn == 0 || mn > 8192 || tn > 256 || un > 1024 || bn > 32 || nn == 0 || nn > 1024 || en == 0 || en > 1024 || mem.read_i64_fast(job + HANDLE, 8) != 0 { return false }
+    mem.copy(dst: job + MSG, src: text.addr(message), len: mn)
+    if tn > 0 { mem.copy(dst: job + TASK, src: text.addr(task), len: tn) }
+    if un > 0 { mem.copy(dst: job + URL, src: text.addr(url), len: un) }
+    if bn > 0 { mem.copy(dst: job + TAB, src: text.addr(tab), len: bn) }
+    mem.copy(dst: job + NODE, src: text.addr(node), len: nn)
+    mem.copy(dst: job + ENTRY, src: text.addr(entry), len: en)
+    mem.write_i64_fast(addr: job + MSG_LEN, len: 8, value: mn)
+    mem.write_i64_fast(addr: job + TASK_LEN, len: 8, value: tn)
+    mem.write_i64_fast(addr: job + URL_LEN, len: 8, value: un)
+    mem.write_i64_fast(addr: job + TAB_LEN, len: 8, value: bn)
+    mem.write_i64_fast(addr: job + NODE_LEN, len: 8, value: nn)
+    mem.write_i64_fast(addr: job + ENTRY_LEN, len: 8, value: en)
+    sync.atomic_store(addr: job + DONE, value: 0)
+    sync.atomic_store(addr: job + STOP, value: 0)
+    let handle = thread.spawn(kernel: kernel, arg: job)
+    mem.write_i64_fast(addr: job + HANDLE, len: 8, value: handle)
+    return handle != 0
+}
+
+pub fn done(job: i64) -> bool { return sync.atomic_load(addr: job + DONE) == 1 }
+
+pub fn stop(job: i64) -> i64 {
+    sync.atomic_store(addr: job + STOP, value: 1)
+    return 0
+}
+
+fn reap(job: i64) -> i64 {
+    let handle = mem.read_i64_fast(job + HANDLE, 8)
+    if handle != 0 {
+        thread.join_handle(handle: handle)
+        mem.write_i64_fast(addr: job + HANDLE, len: 8, value: 0)
+    }
+    return 0
+}
+
+pub fn finish(job: i64) -> string {
+    reap(job: job)
+    let n = mem.read_i64_fast(job + OUT_LEN, 8)
+    return text.substr(text.from_address(addr: job + OUT, len: n), 0, n)
+}
+
+pub fn close(job: i64) -> i64 {
+    stop(job: job)
+    reap(job: job)
+    return mem.free(addr: job, size: SIZE)
+}

@@ -1,0 +1,123 @@
+// Local workbench overrides. The CLI configuration stays intact.
+import config
+import std.text
+import std.fs
+
+pub struct Form { local: bool model: string port: string host: string system: string }
+
+pub fn read(raw: string) -> Form {
+    let local = raw == "" || config.get(raw: raw, key: "provider=") == "qwen4_local"
+    var model = config.get(raw: raw, key: "model=")
+    var port = config.get(raw: raw, key: "port=")
+    if model == "" && local { model = "Qwen4" }
+    if port == "" {
+        port = "443"
+        if local { port = "18775" }
+    }
+    return Form { local: local, model: model, port: port, host: config.get(raw: raw, key: "host="),
+        system: config.get(raw: raw, key: "system=") }
+}
+
+fn clean(s: string, spaces: bool) -> bool {
+    var i = 0
+    while i < text.len(s) {
+        let c = text.byte(s, i)
+        if c < 32 || c == 127 || (spaces == false && c == 32) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+pub fn validate(f: Form) -> string {
+    if f.model == "" || text.len(f.model) > 128 || clean(s: f.model, spaces: false) == false { return "请填写模型 ID，不能含空格" }
+    var i = 0
+    var port = 0
+    while i < text.len(f.port) {
+        let c = text.byte(f.port, i)
+        if c < 48 || c > 57 || i >= 5 { return "端口应为 1 到 65535" }
+        port = port * 10 + c - 48
+        i = i + 1
+    }
+    if port < 1 || port > 65535 { return "端口应为 1 到 65535" }
+    if clean(s: f.system, spaces: true) == false || clean(s: f.host, spaces: false) == false { return "请使用单行设置，主机名不能含空格" }
+    if f.local { return "" }
+    if f.host == "" || text.len(f.host) > 253 { return "请填写 HTTPS 主机名" }
+    i = 0
+    while i < text.len(f.host) {
+        let c = text.byte(f.host, i)
+        if (c < 48 || c > 57) && (c < 65 || c > 90) && (c < 97 || c > 122) && c != 46 && c != 45 { return "只填域名，不含协议、端口和路径" }
+        i = i + 1
+    }
+    return ""
+}
+
+pub fn encode(f: Form) -> string {
+    var provider = "openai"
+    if f.local { provider = "qwen4_local" }
+    return "provider=${provider}\nmodel=${f.model}\nport=${f.port}\nhost=${f.host}\nsystem=${f.system}\n"
+}
+
+pub fn valid_key(key: string) -> bool {
+    if text.len(key) > 255 || key == "sk-REPLACE_ME" { return false }
+    var i = 0
+    while i < text.len(key) {
+        let c = text.byte(key, i)
+        if c < 33 || c > 126 { return false }
+        i = i + 1
+    }
+    return true
+}
+
+pub fn settings(f: Form, key: string) -> string {
+    let data = encode(f: f)
+    if f.local { return data }
+    return "${data}api_key=${key}\n"
+}
+
+pub fn load(base: string, path: string) -> string {
+    let saved = config.load_file(path: "${path}.workbench")
+    if saved == "" { return base }
+    let f = read(raw: saved)
+    if validate(f: f) != "" { return base }
+    // Old overrides had no key. Only inherit from a matching CLI endpoint.
+    if encode(f: f) == saved {
+        let migrated = settings(f: f, key: key_for(base: base, f: f))
+        return "${migrated}${base}"
+    }
+    let key = config.get(raw: saved, key: "api_key=")
+    if valid_key(key: key) == false || settings(f: f, key: key) != saved { return base }
+    return "${saved}${base}"
+}
+
+pub fn save(f: Form, key: string, path: string) -> string {
+    let problem = validate(f: f)
+    if problem != "" { return problem }
+    if valid_key(key: key) == false { return "密钥限 255 个可见 ASCII 字符，不含空格" }
+    let data = settings(f: f, key: key)
+    let file = "${path}.workbench"
+    if text.len(data) > 8192 { return "设置超过 8 KiB" }
+    match fs.write_bytes(path: file, data: data) {
+        ok(n) => { if config.load_file(path: file) == data { return "" } }
+        err(e) => {}
+    }
+    return "保存失败，请检查配置目录写权限"
+}
+
+pub fn key_for(base: string, f: Form) -> string {
+    let original = read(raw: base)
+    if f.local || original.local || original.host != f.host || original.port != f.port { return "" }
+    let key = config.get(raw: base, key: "api_key=")
+    if valid_key(key: key) == false { return "" }
+    return key
+}
+
+pub fn is_deepseek(f: Form) -> bool {
+    return f.local == false && f.host == "api.deepseek.com" && text.starts_with(s: f.model, prefix: "deepseek-")
+}
+
+pub pure fn effort(level: i64) -> string {
+    if level == 0 { return "none" }
+    if level == 1 { return "low" }
+    if level == 3 { return "max" }
+    return "high"
+}

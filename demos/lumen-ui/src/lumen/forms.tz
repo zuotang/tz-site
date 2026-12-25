@@ -1,0 +1,120 @@
+// LUMEN forms: switch, checkbox, radio, stepper, slider over glass surfaces.
+import std.ui
+import std.text
+import std.ui_range
+import lumen.tokens as tokens
+
+pub pure fn toggle_offset(checked: bool) -> i64 {
+    if checked { return 21 }
+    return 0
+}
+
+pure fn thumb(offset: i64) -> View {
+    return ui.box(translate_x: offset, drag_thumb: true, transition_ms: 200, transition_easing: "out",
+        width: Size.fixed(27.0), height: Size.fixed(27.0), radius: 14.0, border_width: 0.0,
+        background: ui.rgb(r: 255, g: 255, b: 255),
+        shadow_color: ui.rgb(r: 0, g: 0, b: 0), shadow_opacity: 0.28, shadow_blur: 6.0, shadow_offset_y: 2.0,
+        child: ui.text(value: ""))
+}
+
+pub pure fn toggle(label: string, checked: bool, offset: i64, action: Event, tint: i64) -> View {
+    return ui.row(width: Size.fill, height: Size.fixed(40.0), gap: 11.0, align: Align.center, children: [
+        ui.text(value: label, width: Size.fill, height: Size.auto,
+            style: TextStyle { size: 14.0, color: ui.rgb(r: 184, g: 192, b: 207) }),
+        ui.stack(width: Size.fixed(54.0), height: Size.fixed(33.0), children: [
+            ui.if(condition: checked, child: ui.box(width: Size.fill, height: Size.fill, radius: 17.0, border_width: 0.0,
+                background: ui.rgb(r: 131, g: 169, b: 255), child: ui.text(value: ""))),
+            ui.if(condition: checked == false, child: ui.box(width: Size.fill, height: Size.fill, radius: 17.0, border_width: 0.0,
+                background: ui.rgb(r: 52, g: 58, b: 72), child: ui.text(value: ""))),
+            ui.if(condition: checked, child: ui.button(hover_highlight: true, drag_select: "on", text: "", semantic_label: label, event: action,
+                width: Size.fill, height: Size.fill, border_width: 0.0, radius: 17.0,
+                background: ui.rgb(r: 131, g: 169, b: 255))),
+            ui.if(condition: checked == false, child: ui.button(hover_highlight: true, drag_select: "off", text: "", semantic_label: label, event: action,
+                width: Size.fill, height: Size.fill, border_width: 0.0, radius: 17.0,
+                background: ui.rgb(r: 52, g: 58, b: 72))),
+            ui.row(width: Size.fill, height: Size.fill, align: Align.center, padding: ui.insets_lr(3.0, 3.0), children: [
+                thumb(offset: offset)
+            ])
+        ])
+    ])
+}
+
+pub pure fn checkbox(tint: i64, label: string, checked: bool, action: Event) -> View {
+    return ui.row(width: Size.fill, height: Size.fixed(34.0), gap: 11.0, align: Align.center, children: [
+        ui.stack(width: Size.fixed(23.0), height: Size.fixed(23.0), children: [
+            ui.if(condition: checked, child: ui.box(width: Size.fill, height: Size.fill, radius: 8.0, border_width: 0.0,
+                background: ui.rgb(r: 131, g: 169, b: 255), child: ui.text(value: ""))),
+            ui.if(condition: checked == false, child: ui.box(width: Size.fill, height: Size.fill, radius: 8.0, border_width: 1.0,
+                border: ui.rgb(r: 78, g: 88, b: 110),
+                backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+                child: ui.text(value: ""))),
+            ui.button(hover_highlight: true, text: "", semantic_label: label, event: action, width: Size.fill, height: Size.fill,
+                border_width: 0.0, radius: 8.0, bare: true),
+            ui.if(condition: checked, child: ui.text(value: "✓", width: Size.fill, height: Size.fill, align: Align.center,
+                style: TextStyle { size: 14.0, weight: FontWeight.bold, color: ui.rgb(r: 16, g: 19, b: 27) }))
+        ]),
+        ui.text(value: label, width: Size.fill, height: Size.auto,
+            style: TextStyle { size: 14.0, color: ui.rgb(r: 184, g: 192, b: 207) })
+    ])
+}
+
+pub pure fn radio(tint: i64, label: string, selected: bool, action: Event) -> View {
+    return ui.row(width: Size.fill, height: Size.fixed(34.0), gap: 11.0, align: Align.center, children: [
+        ui.stack(width: Size.fixed(23.0), height: Size.fixed(23.0), align: Align.center, children: [
+            ui.if(condition: selected, child: ui.box(width: Size.fill, height: Size.fill, radius: 12.0, border_width: 0.0,
+                background: ui.rgb(r: 131, g: 169, b: 255), child: ui.text(value: ""))),
+            ui.if(condition: selected == false, child: ui.box(width: Size.fill, height: Size.fill, radius: 12.0, border_width: 1.0,
+                border: ui.rgb(r: 78, g: 88, b: 110),
+                backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+                child: ui.text(value: ""))),
+            ui.button(hover_highlight: true, text: "", semantic_label: label, event: action, width: Size.fill, height: Size.fill,
+                border_width: 0.0, radius: 12.0, bare: true),
+            ui.if(condition: selected, child: ui.box(width: Size.fixed(9.0), height: Size.fixed(9.0), radius: 5.0,
+                border_width: 0.0, background: ui.rgb(r: 16, g: 19, b: 27), child: ui.text(value: "")))
+        ]),
+        ui.text(value: label, width: Size.fill, height: Size.auto,
+            style: TextStyle { size: 14.0, color: ui.rgb(r: 184, g: 192, b: 207) })
+    ])
+}
+
+pub pure fn stepper(tint: i64, value: i64, low: i64, high: i64, dec: Event, inc: Event) -> View {
+    return ui.box(width: Size.auto, height: Size.fixed(38.0), radius: 14.0, border_width: 0.0,
+        backdrop_refraction: 3.0, water_profile: "lens_glass", glass_control: tint,
+        child: ui.row(width: Size.auto, height: Size.fill, align: Align.center, children: [
+            ui.button(hover_highlight: true, text: "−", event: dec, width: Size.fixed(38.0), height: Size.fill, border_width: 0.0, radius: 14.0,
+                background: ui.rgb(r: 25, g: 30, b: 41), hover_background: ui.rgb(r: 45, g: 54, b: 76),
+                style: TextStyle { size: 16.0, color: ui.rgb(r: 184, g: 192, b: 207) }),
+            ui.text(value: "${value}", width: Size.fixed(38.0), height: Size.fill, align: Align.center,
+                style: TextStyle { size: 14.0, weight: FontWeight.semibold, color: ui.rgb(r: 255, g: 255, b: 255) }),
+            ui.button(hover_highlight: true, text: "+", event: inc, width: Size.fixed(38.0), height: Size.fill, border_width: 0.0, radius: 14.0,
+                background: ui.rgb(r: 25, g: 30, b: 41), hover_background: ui.rgb(r: 45, g: 54, b: 76),
+                style: TextStyle { size: 16.0, color: ui.rgb(r: 184, g: 192, b: 207) })
+        ]))
+}
+
+pub pure fn slider_offset(value: i64, steps: i64) -> i64 {
+    return ui_range.offset(value: value, steps: steps)
+}
+
+pub pure fn slider(tint: i64, value: i64, steps: i64, offset: i64, changed: Event) -> View {
+    return ui.stack(width: Size.fixed(249.0), height: Size.fixed(36.0), children: [
+        ui.row(width: Size.fixed(224.0), height: Size.fill, align: Align.center, children: [
+            ui.stack(width: Size.fixed(224.0), height: Size.fixed(7.0), children: [
+                ui.box(width: Size.fill, height: Size.fill, radius: 4.0, border_width: 0.0,
+                    background: ui.rgb(r: 44, g: 50, b: 64), child: ui.text(value: "")),
+                ui.box(width: Size.fill, height: Size.fill, radius: 4.0, border_width: 0.0,
+                    background: ui.rgb(r: 131, g: 169, b: 255),
+                    background_percent: value, background_max: steps, child: ui.text(value: ""))
+            ])
+        ]),
+        ui.button(hover_highlight: true, text: "", semantic_label: "滑块", event: changed, drag_steps: steps, drag_span: 224,
+            width: Size.fixed(224.0), height: Size.fill, border_width: 0.0, bare: true),
+        ui.row(width: Size.fill, height: Size.fill, align: Align.center, children: [
+            ui.box(width: Size.fixed(25.0), height: Size.fixed(25.0), radius: 13.0, border_width: 1.0,
+                border: ui.rgb(r: 224, g: 230, b: 242), background: ui.rgb(r: 255, g: 255, b: 255),
+                translate_x: offset, transition_ms: 140, transition_easing: "out",
+                shadow_color: ui.rgb(r: 0, g: 0, b: 0), shadow_opacity: 0.3, shadow_blur: 8.0, shadow_offset_y: 3.0,
+                child: ui.text(value: ""))
+        ])
+    ])
+}

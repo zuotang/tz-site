@@ -1,0 +1,35 @@
+// Opt-in JSONL audit for local requests only. May contain private conversation
+// and tool data; never enable implicitly or share the log without reviewing it.
+import std.fs
+import std.json
+import std.text
+import std.time
+
+pub fn record(path: string, event: string, serial: i64, payload: string) -> bool {
+    if path == "" { return true }
+    let e = json.enc_new(cap: text.len(payload) * 6 + 512)
+    if e == 0 { return false }
+    json.enc_raw(h: e, s: "{\"time_ms\":")
+    json.enc_i64(h: e, v: time.now())
+    json.enc_raw(h: e, s: ",\"serial\":")
+    json.enc_i64(h: e, v: serial)
+    json.enc_raw(h: e, s: ",\"event\":")
+    json.enc_str(h: e, s: event)
+    json.enc_raw(h: e, s: ",\"payload\":")
+    json.enc_str(h: e, s: payload)
+    json.enc_raw(h: e, s: "}\n")
+    var written = false
+    let data = json.enc_text(h: e)
+    var offset = 0
+    if fs.exists(path: path) {
+        match fs.size(path: path) { ok(n) => { offset = n } err(code) => { json.enc_free(h: e) return false } }
+    } else {
+        match fs.write_bytes(path: path, data: "") { ok(n) => {} err(code) => { json.enc_free(h: e) return false } }
+    }
+    match fs.write_at(path: path, offset: offset, data: data) {
+        ok(n) => { written = n == text.len(data) }
+        err(code) => {}
+    }
+    json.enc_free(h: e)
+    return written
+}
